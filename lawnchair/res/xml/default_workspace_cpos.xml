@@ -35,14 +35,17 @@
     <!-- Shopee Partner -->
     <favorite launcher:container="-100" launcher:screen="0" launcher:x="0" launcher:y="0"
         launcher:packageName="com.shopeepay.merchant.th" />
-    <!-- AnyDesk -->
-    <favorite launcher:container="-100" launcher:screen="0" launcher:x="0" launcher:y="0"
-        launcher:packageName="com.anydesk.anydeskandroid" />
     <!-- POSPOS -->
     <favorite launcher:container="-100" launcher:screen="0" launcher:x="0" launcher:y="0"
         launcher:packageName="com.codemobiles.pospos" />
     <!-- Ocha -->
     <favorite launcher:container="-100" launcher:screen="0" launcher:x="0" launcher:y="0"
         launcher:packageName="com.ochapos.th" />
+    <!-- POS2U -->
+    <favorite launcher:container="-100" launcher:screen="0" launcher:x="0" launcher:y="0"
+        launcher:packageName="pos2u.pos2u" />
+    <!-- AnyDesk (kept last: it's a support/remote tool, not a daily POS app) -->
+    <favorite launcher:container="-100" launcher:screen="0" launcher:x="0" launcher:y="0"
+        launcher:packageName="com.anydesk.anydeskandroid" />
 
 </favorites>
