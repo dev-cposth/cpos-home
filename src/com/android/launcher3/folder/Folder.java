@@ -333,10 +333,14 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                 | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         mFolderName.forceDisableSuggestions(true);
-        mFolderName.setPadding(mFolderName.getPaddingLeft(),
-                (getFooterHeight() - mFolderName.getLineHeight()) / 2,
-                mFolderName.getPaddingRight(),
-                (getFooterHeight() - mFolderName.getLineHeight()) / 2);
+        // Upstream centred the label by padding it with (footerHeight - lineHeight) / 2. That
+        // measures the line height before the custom font (Google Sans) has been applied, so once
+        // the taller font swaps in, padding + lineHeight overflows the footer -- which onMeasure
+        // pins to EXACTLY mFooterHeight -- and the label scrolls, clipping the top of the text.
+        // Zero the vertical padding and let the layout's center_vertical gravity do the centring,
+        // which stays correct whatever font metrics end up being used.
+        mFolderName.setPadding(mFolderName.getPaddingLeft(), 0,
+                mFolderName.getPaddingRight(), 0);
 
         @ColorInt
         int accentColor = Themes.getColorAccent(mFolderName.getContext());
