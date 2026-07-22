@@ -215,17 +215,21 @@ android {
         .findAll { it.exists() }
         .toArray()
 
+    // เดิมเป็น try/catch ที่กลืนทุก exception แล้วตกไปเซ็นด้วย debug key เงียบ ๆ ซึ่งแปลว่า
+    // รหัสผิดหรือ alias ผิดก็ยังได้ APK ออกมา แค่เซ็นผิดใบ แยกเป็นเช็คว่ามีไฟล์ไหมแทน
+    // ถ้ามีไฟล์แล้วอ่านไม่ผ่าน ให้มัน throw ออกมาตรง ๆ
     def releaseSigning
-    try {
+    def keystorePropsFile = rootProject.file("keystore.properties")
+    if (keystorePropsFile.exists()) {
         def keystoreProperties = new Properties()
-        keystoreProperties.load(rootProject.file("keystore.properties").newInputStream())
+        keystoreProperties.load(keystorePropsFile.newInputStream())
         releaseSigning = signingConfigs.create("release") {
             keyAlias keystoreProperties['keyAlias']
             keyPassword keystoreProperties['keyPassword']
             storeFile rootProject.file(keystoreProperties['storeFile'])
             storePassword keystoreProperties['storePassword']
         }
-    } catch (Exception ignored) {
+    } else {
         releaseSigning = signingConfigs.debug
     }
 
@@ -494,4 +498,16 @@ licensee {
 
     bundleAndroidAsset = true
     androidAssetReportPath = 'licenses.json'
+}
+
+// pattern เดียวกับ repo CPOS ตัวอื่น: release ที่ไม่ได้เซ็นด้วยคีย์จริงต้องล้มตั้งแต่ตอน build
+// ยกเว้น flavor nightly ที่ตั้งใจให้เซ็น debug อยู่แล้ว
+gradle.taskGraph.whenReady { graph ->
+    def needsKey = graph.allTasks.any {
+        it.name ==~ /(assemble|bundle).*Release/ && !it.name.toLowerCase().contains("nightly")
+    }
+    if (needsKey && !rootProject.file("keystore.properties").exists()) {
+        throw new GradleException(
+                "ไม่พบ keystore.properties ที่รากโปรเจกต์ — รัน cpos-tools/setup-signing.sh ก่อน build release")
+    }
 }
