@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-     cpos: Default Home workspace — the optional POS apps that the "Setup POS"
+     cpos: Default Home workspace - the optional POS apps that the "Setup POS"
      provisioner can side-load with apkeep (see cpos-pos-setup: APKEEP_APPS).
 
-     Each entry is a package-only <favorite launcher:packageName="..."> — the patched
+     Each entry is a package-only <favorite launcher:packageName="..."> - the patched
      DefaultLayoutParser resolves the app's own launcher activity + label via
      getLaunchIntentForPackage (no hard-coded class names, no brand text authored
      here). If an app isn't installed (or has no launcher activity, like the AnyDesk
-     ad1 plugin) it's skipped silently — no placeholder.
+     ad1 plugin) it's skipped silently - no placeholder.
 
      Positioning is AUTOMATIC: the parser packs the placed icons left-to-right, top
-     rows first, wrapping by the real grid width — so a skipped app leaves NO gap, and
+     rows first, wrapping by the real grid width - so a skipped app leaves NO gap, and
      this one file works for every grid (3x3 … 6x5). The launcher:x/y below are
      ignored for these favorites; the ORDER of the entries is what matters.
 

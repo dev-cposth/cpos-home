@@ -26,7 +26,7 @@ import java.util.Locale
  *     --es country TH        # optional; pairs with language (e.g. th-TH)
  *
  * The requested locale is moved to the front of the existing locale list (others kept as
- * fallbacks), then pushed through the (hidden) IActivityManager via reflection — the same path
+ * fallbacks), then pushed through the (hidden) IActivityManager via reflection - the same path
  * the system Settings app uses.
  *
  * Result (ordered broadcast): code 1 = success, 0 = failure; data = a human-readable message.

@@ -508,6 +508,6 @@ gradle.taskGraph.whenReady { graph ->
     }
     if (needsKey && !rootProject.file("keystore.properties").exists()) {
         throw new GradleException(
-                "ไม่พบ keystore.properties ที่รากโปรเจกต์ — รัน cpos-tools/setup-signing.sh ก่อน build release")
+                "ไม่พบ keystore.properties ที่รากโปรเจกต์ - รัน cpos-tools/setup-signing.sh ก่อน build release")
     }
 }
