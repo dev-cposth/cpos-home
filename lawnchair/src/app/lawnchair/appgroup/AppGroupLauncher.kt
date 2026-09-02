@@ -23,6 +23,8 @@ import android.content.Context
 import android.content.pm.LauncherApps
 import android.graphics.Rect
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.util.Log
 import android.view.WindowInsets
@@ -44,6 +46,26 @@ import com.android.launcher3.util.ComponentKey
 object AppGroupLauncher {
 
     private const val TAG = "AppGroupLauncher"
+
+    /**
+     * How far apart the members are launched.
+     *
+     * Opening the whole group in one pass leaves Wongnai Merchant stuck on its splash screen: its
+     * first layout comes out at the wrong size, which is visible as a blurry splash logo, and it
+     * never recovers on its own. Resizing its task by a single pixel snaps it straight to the real
+     * UI, so this is a race inside the app's own start-up rather than a window we size wrong, and
+     * spacing the launches out does not remove the race, it only makes it much rarer.
+     *
+     * Measured on a C9D, cold launching all three POS apps: 2000ms did not stall once in 20 tries,
+     * 1000ms stalled 3 times in 16, 700ms once in 4, and 400ms stalled every time. Shorten this
+     * only against fresh numbers.
+     *
+     * The spacing pays for itself either way. WindowManager collects launches that arrive together
+     * into one transition and keeps every window in it hidden until the slowest member has drawn,
+     * so a group opened in one pass appears all at once, as late as its slowest cold start. Spread
+     * out, each window shows as soon as its own app is ready.
+     */
+    private const val LAUNCH_SPACING_MS = 2000L
 
     /**
      * [ActivityOptions.setLaunchWindowingMode] is hidden API and blocked for a normal app at
@@ -69,34 +91,41 @@ object AppGroupLauncher {
     @RequiresApi(Build.VERSION_CODES.R)
     private fun launchTiled(context: Context, members: List<ComponentKey>) {
         val tiles = AppGroupLayout.tile(getUsableArea(context), members.size)
-        val launcherApps: LauncherApps = context.requireSystemService()
-        var failed = false
+        // The activity that starts a group finishes immediately, so the delayed launches have to
+        // run on a context that outlives it.
+        val appContext = context.applicationContext
+        val handler = Handler(Looper.getMainLooper())
 
-        // Launched back to front, so that the first member of the group ends up focused.
-        for (index in members.indices.reversed()) {
-            val member = members[index]
-            val options = ActivityOptions.makeBasic()
-                .setLaunchBounds(tiles[index])
-                .toBundle()
-                .apply { putInt(KEY_LAUNCH_WINDOWING_MODE, WindowConfiguration.WINDOWING_MODE_FREEFORM) }
-            try {
-                if (member.user == Process.myUserHandle()) {
-                    context.startActivity(AppInfo.makeLaunchIntent(member.componentName), options)
-                } else {
-                    launcherApps.startMainActivity(member.componentName, member.user, null, options)
-                }
-            } catch (e: ActivityNotFoundException) {
-                Log.w(TAG, "Unable to launch ${member.componentName}", e)
-                failed = true
-            } catch (e: SecurityException) {
-                Log.w(TAG, "Unable to launch ${member.componentName}", e)
-                failed = true
+        // Launched in group order, so the member the user put first is also the first one up.
+        members.forEachIndexed { index, member ->
+            val bounds = tiles[index]
+            handler.postDelayed({ launchMember(appContext, member, bounds) }, index * LAUNCH_SPACING_MS)
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun launchMember(context: Context, member: ComponentKey, bounds: Rect) {
+        val options = ActivityOptions.makeBasic()
+            .setLaunchBounds(bounds)
+            .toBundle()
+            .apply { putInt(KEY_LAUNCH_WINDOWING_MODE, WindowConfiguration.WINDOWING_MODE_FREEFORM) }
+        try {
+            if (member.user == Process.myUserHandle()) {
+                context.startActivity(AppInfo.makeLaunchIntent(member.componentName), options)
+            } else {
+                val launcherApps: LauncherApps = context.requireSystemService()
+                launcherApps.startMainActivity(member.componentName, member.user, null, options)
             }
+        } catch (e: ActivityNotFoundException) {
+            onMemberFailed(context, member, e)
+        } catch (e: SecurityException) {
+            onMemberFailed(context, member, e)
         }
+    }
 
-        if (failed) {
-            Toast.makeText(context, R.string.activity_not_found, Toast.LENGTH_SHORT).show()
-        }
+    private fun onMemberFailed(context: Context, member: ComponentKey, e: Exception) {
+        Log.w(TAG, "Unable to launch ${member.componentName}", e)
+        Toast.makeText(context, R.string.activity_not_found, Toast.LENGTH_SHORT).show()
     }
 
     /** The part of the display that is not covered by the status bar, navigation bar or cutout. */
