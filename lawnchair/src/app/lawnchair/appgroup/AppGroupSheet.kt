@@ -101,6 +101,7 @@ object AppGroupSheet {
     ) {
         val context = LocalContext.current
         val apps by appsState()
+        val maxMembers = AppGroup.maxMembers(context)
         var memberCount by remember { mutableIntStateOf(AppGroup.MIN_MEMBERS) }
         var name by remember { mutableStateOf("") }
         val selection = remember { mutableStateListOf<ComponentKey>() }
@@ -154,16 +155,20 @@ object AppGroupSheet {
                         .padding(horizontal = 16.dp),
                 )
                 if (!keyboardVisible) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp),
-                    ) {
-                        for (count in AppGroup.MIN_MEMBERS..AppGroup.MAX_MEMBERS) {
-                            FilterChip(
-                                selected = memberCount == count,
-                                onClick = { setMemberCount(count) },
-                                label = { Text(stringResource(R.string.app_group_member_count, count)) },
-                            )
+                    // A phone only has room for one size, which leaves nothing to pick between.
+                    val hasSizeChoice = maxMembers > AppGroup.MIN_MEMBERS
+                    if (hasSizeChoice) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp),
+                        ) {
+                            for (count in AppGroup.MIN_MEMBERS..maxMembers) {
+                                FilterChip(
+                                    selected = memberCount == count,
+                                    onClick = { setMemberCount(count) },
+                                    label = { Text(stringResource(R.string.app_group_member_count, count)) },
+                                )
+                            }
                         }
                     }
                     Text(
@@ -173,7 +178,12 @@ object AppGroupSheet {
                             memberCount,
                         ),
                         style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(
+                            start = 16.dp,
+                            top = if (hasSizeChoice) 8.dp else 16.dp,
+                            end = 16.dp,
+                            bottom = 8.dp,
+                        ),
                     )
                     if (needsForceResizable) {
                         Text(

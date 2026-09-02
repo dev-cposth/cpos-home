@@ -22,7 +22,6 @@ import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import com.android.launcher3.LauncherAppState
@@ -58,6 +57,7 @@ object AppGroupIconRenderer {
         drawPanes(
             canvas = canvas,
             area = RectF(margin, margin, size - margin, size - margin),
+            grid = AppGroupLayout.grid(context, memberIcons.size),
             memberIcons = memberIcons,
             memberMarginFraction = marginFraction,
         )
@@ -71,6 +71,7 @@ object AppGroupIconRenderer {
     private fun drawPanes(
         canvas: Canvas,
         area: RectF,
+        grid: Pair<Int, Int>,
         memberIcons: List<Bitmap>,
         memberMarginFraction: Float,
     ) {
@@ -78,10 +79,7 @@ object AppGroupIconRenderer {
         val shaderMatrix = Matrix()
         val channel = area.width() * CENTER_CHANNEL_SCALE
         val radius = area.width() * CORNER_RADIUS_SCALE
-        val (columns, rows) = AppGroupLayout.grid(
-            Rect(0, 0, area.width().toInt(), area.height().toInt()),
-            memberIcons.size,
-        )
+        val (columns, rows) = grid
         val paneWidth = (area.width() - channel * (columns - 1)) / columns
         val paneHeight = (area.height() - channel * (rows - 1)) / rows
 

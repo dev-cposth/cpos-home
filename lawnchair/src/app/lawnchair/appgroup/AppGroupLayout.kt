@@ -16,6 +16,7 @@
 
 package app.lawnchair.appgroup
 
+import android.content.Context
 import android.graphics.Rect
 
 /**
@@ -32,6 +33,18 @@ internal object AppGroupLayout {
     /** How many columns and rows the members are laid out in. Cells are filled row by row. */
     fun grid(area: Rect, count: Int): Pair<Int, Int> {
         return if (area.width() >= area.height()) count to 1 else 1 to count
+    }
+
+    /**
+     * The grid the members will open in on [context]'s display, so that a caller with nothing but
+     * a context, such as the icon renderer, arranges itself the same way the windows will.
+     *
+     * The screen size in the configuration is already the display without its system bars, which
+     * is the same area the windows are tiled in, and it follows the display around as it rotates.
+     */
+    fun grid(context: Context, count: Int): Pair<Int, Int> {
+        val configuration = context.resources.configuration
+        return grid(Rect(0, 0, configuration.screenWidthDp, configuration.screenHeightDp), count)
     }
 
     /** Cuts [area] into one rectangle per member, leaving no gaps and no rounding leftovers. */
