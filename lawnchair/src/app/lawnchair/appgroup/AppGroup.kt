@@ -45,12 +45,10 @@ object AppGroup {
     /**
      * The largest group [context]'s display has room for.
      *
-     * A freeform task is never laid out below `config_defaultMinimalSizeOfResizeableTask`, 220dp
-     * on our devices, however small the bounds it is launched with: a shorter task still reports
-     * 220dp to the app, so the app draws past the edge of its own window and the overflow ends up
-     * hidden behind the next member. Members split the longer side of the screen, which on a phone
-     * is its height, and a third member there lands close enough to that floor to be worth
-     * avoiding, so phones are held to two.
+     * A member is never laid out shorter than it is wide, so on a phone, where the members are
+     * stacked at the full width of the screen, every one of them is at least a square. Two of
+     * those already have to overlap on a screen less than twice as tall as it is wide, and a
+     * third would leave each member buried under the next, so phones are held to two.
      */
     fun maxMembers(context: Context): Int {
         val isTablet = context.resources.configuration.smallestScreenWidthDp >= MIN_TABLET_WIDTH
