@@ -68,7 +68,7 @@ object AppGroupLauncher {
 
     @RequiresApi(Build.VERSION_CODES.R)
     private fun launchTiled(context: Context, members: List<ComponentKey>) {
-        val tiles = tile(getUsableArea(context), members.size)
+        val tiles = AppGroupLayout.tile(getUsableArea(context), members.size)
         val launcherApps: LauncherApps = context.requireSystemService()
         var failed = false
 
@@ -109,26 +109,6 @@ object AppGroupLauncher {
         )
         return Rect(metrics.bounds).apply {
             set(left + insets.left, top + insets.top, right - insets.right, bottom - insets.bottom)
-        }
-    }
-
-    /**
-     * Cuts [area] into [count] equal slices, along whichever axis is longer so that each window
-     * keeps as much of its usual shape as possible. The last slice takes the rounding remainder.
-     */
-    private fun tile(area: Rect, count: Int): List<Rect> {
-        val sideBySide = area.width() >= area.height()
-        val length = if (sideBySide) area.width() else area.height()
-        val slice = length / count
-
-        return (0 until count).map { index ->
-            val start = index * slice
-            val end = if (index == count - 1) length else start + slice
-            if (sideBySide) {
-                Rect(area.left + start, area.top, area.left + end, area.bottom)
-            } else {
-                Rect(area.left, area.top + start, area.right, area.top + end)
-            }
         }
     }
 }

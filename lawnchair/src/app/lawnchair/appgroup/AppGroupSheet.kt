@@ -17,14 +17,17 @@
 package app.lawnchair.appgroup
 
 import android.os.Build
-import android.view.WindowInsets
+import android.view.WindowInsets as PlatformWindowInsets
 import android.view.WindowManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -34,15 +37,18 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.lawnchair.ui.ModalBottomSheetContent
@@ -64,8 +70,8 @@ object AppGroupSheet {
     fun show(launcher: Launcher) {
         ComposeBottomSheet.show(launcher) {
             CreateAppGroupContent(
-                onCreate = { members ->
-                    AppGroupCreator.create(launcher, members)
+                onCreate = { members, name ->
+                    AppGroupCreator.create(launcher, members, name)
                     close(true)
                 },
                 onDismiss = { close(true) },
@@ -83,19 +89,20 @@ object AppGroupSheet {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return 0f
         val windowManager: WindowManager = launcher.requireSystemService()
         val inset = windowManager.currentWindowMetrics.windowInsets
-            .getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars())
+            .getInsetsIgnoringVisibility(PlatformWindowInsets.Type.navigationBars())
         return inset.bottom / launcher.resources.displayMetrics.density
     }
 
     @Composable
     private fun CreateAppGroupContent(
-        onCreate: (List<App>) -> Unit,
+        onCreate: (members: List<App>, name: String) -> Unit,
         onDismiss: () -> Unit,
         modifier: Modifier = Modifier,
     ) {
         val context = LocalContext.current
         val apps by appsState()
         var memberCount by remember { mutableIntStateOf(AppGroup.MIN_MEMBERS) }
+        var name by remember { mutableStateOf("") }
         val selection = remember { mutableStateListOf<ComponentKey>() }
 
         fun setMemberCount(count: Int) {
@@ -110,12 +117,17 @@ object AppGroupSheet {
             if (selection.size < memberCount) selection.add(app.key)
         }
 
+        // The sheet slides up by the keyboard height while the group is being named, so
+        // everything below the name field steps aside to keep the rest of it on screen.
+        val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
         val forceResizableEnabled = remember { FreeformSupport.isForceResizableEnabled(context) }
         val selectedApps = selection.mapNotNull { key -> apps.find { it.key == key } }
         val needsForceResizable = !forceResizableEnabled && selectedApps.any { it.isNonResizeable }
 
         ModalBottomSheetContent(
-            modifier = modifier,
+            // The sheet already makes room for the keyboard; without consuming the inset the safe
+            // drawing padding inside would add its height a second time.
+            modifier = modifier.consumeWindowInsets(WindowInsets.ime),
             title = { Text(stringResource(R.string.app_group)) },
             text = { Text(stringResource(R.string.app_group_description)) },
             buttons = {
@@ -125,61 +137,72 @@ object AppGroupSheet {
                 Spacer(Modifier.width(8.dp))
                 Button(
                     enabled = selectedApps.size == memberCount,
-                    onClick = { onCreate(selectedApps) },
+                    onClick = { onCreate(selectedApps, name) },
                 ) {
                     Text(stringResource(R.string.app_group_create))
                 }
             },
         ) {
             Column {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                ) {
-                    for (count in AppGroup.MIN_MEMBERS..AppGroup.MAX_MEMBERS) {
-                        FilterChip(
-                            selected = memberCount == count,
-                            onClick = { setMemberCount(count) },
-                            label = { Text(stringResource(R.string.app_group_member_count, count)) },
-                        )
-                    }
-                }
-                Text(
-                    text = stringResource(
-                        R.string.app_group_selected_count,
-                        selection.size,
-                        memberCount,
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-                if (needsForceResizable) {
-                    Text(
-                        text = stringResource(R.string.app_group_force_resizable_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    )
-                }
-                LazyColumn(
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(stringResource(R.string.app_group_name)) },
+                    singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = APP_LIST_MAX_HEIGHT_DP.dp),
-                ) {
-                    if (apps.isEmpty()) {
-                        items(PLACEHOLDER_COUNT) { AppItemPlaceholder() }
-                    } else {
-                        items(apps, key = { it.key.toString() }) { app ->
-                            AppItem(
-                                app = app,
-                                onClick = ::toggle,
-                                endWidget = {
-                                    Checkbox(
-                                        checked = app.key in selection,
-                                        onCheckedChange = null,
-                                    )
-                                },
+                        .padding(horizontal = 16.dp),
+                )
+                if (!keyboardVisible) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp),
+                    ) {
+                        for (count in AppGroup.MIN_MEMBERS..AppGroup.MAX_MEMBERS) {
+                            FilterChip(
+                                selected = memberCount == count,
+                                onClick = { setMemberCount(count) },
+                                label = { Text(stringResource(R.string.app_group_member_count, count)) },
                             )
+                        }
+                    }
+                    Text(
+                        text = stringResource(
+                            R.string.app_group_selected_count,
+                            selection.size,
+                            memberCount,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                    if (needsForceResizable) {
+                        Text(
+                            text = stringResource(R.string.app_group_force_resizable_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                    }
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = APP_LIST_MAX_HEIGHT_DP.dp),
+                    ) {
+                        if (apps.isEmpty()) {
+                            items(PLACEHOLDER_COUNT) { AppItemPlaceholder() }
+                        } else {
+                            items(apps, key = { it.key.toString() }) { app ->
+                                AppItem(
+                                    app = app,
+                                    onClick = ::toggle,
+                                    endWidget = {
+                                        Checkbox(
+                                            checked = app.key in selection,
+                                            onCheckedChange = null,
+                                        )
+                                    },
+                                )
+                            }
                         }
                     }
                 }

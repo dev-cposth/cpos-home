@@ -256,6 +256,7 @@ class WorkspaceItemProcessor(
         }
         val useLowResIcon = !c.isOnWorkspaceOrHotseat
         val info: WorkspaceItemInfo?
+        var keepsDatabaseIcon = false
         when {
             c.restoreFlag != 0 -> {
                 // Already verified above that user is same as default user
@@ -294,6 +295,11 @@ class WorkspaceItemProcessor(
             }
             else -> { // item type == ITEM_TYPE_SHORTCUT
                 info = c.loadSimpleWorkspaceItem()
+                // A legacy shortcut has no source to reload its icon and title from, the database
+                // is the only copy. The icon cache answers per component and hands every item that
+                // shares one the same icon, which would make a home screen of app groups - they
+                // all launch the same activity - look alike.
+                keepsDatabaseIcon = !iconCache.isDefaultIcon(info.bitmap, info.user)
 
                 // Shortcuts are only available on the primary profile
                 if (!TextUtils.isEmpty(targetPkg) && pmHelper.isAppSuspended(targetPkg, c.user)) {
@@ -316,7 +322,7 @@ class WorkspaceItemProcessor(
             }
         }
         if (info != null) {
-            if (info.itemType != Favorites.ITEM_TYPE_DEEP_SHORTCUT) {
+            if (info.itemType != Favorites.ITEM_TYPE_DEEP_SHORTCUT && !keepsDatabaseIcon) {
                 // Skip deep shortcuts; their title and icons have already been
                 // loaded above.
                 iconRequestInfos.add(c.createIconRequestInfo(info, useLowResIcon))

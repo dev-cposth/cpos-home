@@ -36,14 +36,17 @@ import com.android.launcher3.model.data.WorkspaceItemInfo
  */
 object AppGroupCreator {
 
-    private const val TITLE_SEPARATOR = " | "
+    private const val MEMBER_SEPARATOR = ", "
 
-    fun create(context: Context, members: List<App>) {
+    /** [name] may be left empty, in which case the icon carries no label. */
+    fun create(context: Context, members: List<App>, name: String) {
+        val label = name.trim()
         val info = WorkspaceItemInfo().apply {
             itemType = LauncherSettings.Favorites.ITEM_TYPE_SHORTCUT
             user = Process.myUserHandle()
-            title = members.joinToString(TITLE_SEPARATOR) { it.label }
-            contentDescription = title
+            title = label
+            // Screen readers still need something to announce when the group is unnamed.
+            contentDescription = label.ifBlank { members.joinToString(MEMBER_SEPARATOR) { it.label } }
             intent = AppGroup.createIntent(context, members.map { it.key })
             bitmap = AppGroupIconRenderer.render(context, members.map { it.icon })
         }

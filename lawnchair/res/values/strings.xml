@@ -943,6 +943,7 @@
     <string name="app_group_description">Pick the apps that should open next to each other.</string>
     <string name="app_group_member_count"><xliff:g id="count" example="2">%1$d</xliff:g> apps</string>
     <string name="app_group_selected_count">Selected <xliff:g id="selected" example="1">%1$d</xliff:g> of <xliff:g id="total" example="2">%2$d</xliff:g></string>
+    <string name="app_group_name">Group name (optional)</string>
     <string name="app_group_create">Create</string>
     <string name="app_group_force_resizable_hint">One of the selected apps does not support resizing. Force resizable activities has to be turned on for it to fill its window.</string>
     <string name="app_group_restart_required">System settings updated. Restart the device before using this app group.</string>

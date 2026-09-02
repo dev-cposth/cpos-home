@@ -141,7 +141,7 @@ final def buildCommit = providers.exec {
 
 // CPOS Home version. The leading "15" denotes the Lawnchair (Android 15) release this
 // project was forked from; the remaining parts are CPOS Home's own version.
-final def version = "15.0.13"
+final def version = "15.0.14"
 final def versionDisplayName = version
 final def majorVersion = version.split("\\.")[0]
 
@@ -151,11 +151,11 @@ final def quickstepMaxSdk = "35"
 android {
     namespace "com.android.launcher3"
     defaultConfig {
-        // CPOS Home 15.0.13 (Android 15.0, Release stage, revision 13)
+        // CPOS Home 15.0.14 (Android 15.0, Release stage, revision 14)
         // versionCode parts: [Android major]_[Android minor]_[stage]_[dev version]_[revision]
         // stage: dev=00, alpha=01, beta=02, RC=03, release=04
         // See CONTRIBUTING.md#versioning-scheme
-        versionCode 15_00_04_00_13
+        versionCode 15_00_04_00_14
         versionName "${versionDisplayName}"
         buildConfigField "String", "VERSION_DISPLAY_NAME", "\"${versionDisplayName}\""
         buildConfigField "String", "MAJOR_VERSION", "\"${majorVersion}\""
