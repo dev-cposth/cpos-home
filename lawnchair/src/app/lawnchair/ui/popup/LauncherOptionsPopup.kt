@@ -3,6 +3,7 @@ package app.lawnchair.ui.popup
 import android.view.View
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import app.lawnchair.appgroup.FreeformSupport
 import app.lawnchair.preferences2.PreferenceManager2.Companion.getInstance
 import com.android.launcher3.Launcher
 import com.android.launcher3.R
@@ -19,6 +20,7 @@ object LauncherOptionsPopup {
         LauncherOptionPopupItem("edit_mode", false),
         LauncherOptionPopupItem("wallpaper", true),
         LauncherOptionPopupItem("widgets", true),
+        LauncherOptionPopupItem("app_group", true),
         LauncherOptionPopupItem("home_settings", true),
         LauncherOptionPopupItem("sys_settings", false),
     )
@@ -52,6 +54,7 @@ object LauncherOptionsPopup {
         onStartWallpaperPicker: (View) -> Boolean,
         onStartWidgetsMenu: (View) -> Boolean,
         onStartHomeSettings: (View) -> Boolean,
+        onCreateAppGroup: (View) -> Boolean,
     ): ArrayList<OptionItem> {
         val prefs2 = getInstance(launcher!!)
         val lockHomeScreen = prefs2.lockHomeScreen.firstBlocking()
@@ -106,6 +109,13 @@ object LauncherOptionsPopup {
                 LauncherEvent.LAUNCHER_SETTINGS_BUTTON_TAP_OR_LONGPRESS,
                 onStartHomeSettings,
             ),
+            "app_group" to OptionItem(
+                launcher,
+                R.string.app_group,
+                R.drawable.ic_app_group,
+                LauncherEvent.IGNORE,
+                onCreateAppGroup,
+            ),
         )
 
         val options = ArrayList<OptionItem>()
@@ -115,10 +125,16 @@ object LauncherOptionsPopup {
             }
             .filter {
                 if (lockHomeScreen) {
-                    it.identifier != "edit_mode" && it.identifier != "widgets"
+                    // Everything that would add to or rearrange the home screen.
+                    it.identifier != "edit_mode" &&
+                        it.identifier != "widgets" &&
+                        it.identifier != "app_group"
                 } else {
                     true
                 }
+            }
+            .filter {
+                it.identifier != "app_group" || FreeformSupport.isSupportedOnDevice
             }
             .mapNotNull { optionsList[it.identifier] }
             .forEach { options.add(it) }
@@ -162,6 +178,11 @@ object LauncherOptionsPopup {
             "home_settings" -> LauncherOptionMetadata(
                 label = R.string.settings_button_text,
                 icon = R.drawable.ic_home_screen,
+            )
+
+            "app_group" -> LauncherOptionMetadata(
+                label = R.string.app_group,
+                icon = R.drawable.ic_app_group,
             )
 
             else -> throw IllegalArgumentException("invalid popup option")

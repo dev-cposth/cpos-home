@@ -1,0 +1,191 @@
+/*
+ * Copyright 2026, CPOS
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package app.lawnchair.appgroup
+
+import android.os.Build
+import android.view.WindowInsets
+import android.view.WindowManager
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import app.lawnchair.ui.ModalBottomSheetContent
+import app.lawnchair.ui.preferences.components.AppItem
+import app.lawnchair.ui.preferences.components.AppItemPlaceholder
+import app.lawnchair.util.App
+import app.lawnchair.util.appsState
+import app.lawnchair.util.requireSystemService
+import app.lawnchair.views.ComposeBottomSheet
+import com.android.launcher3.Launcher
+import com.android.launcher3.R
+import com.android.launcher3.util.ComponentKey
+
+/** Sheet that creates an app group, opened from the home screen long press menu. */
+object AppGroupSheet {
+
+    private const val APP_LIST_MAX_HEIGHT_DP = 260
+
+    fun show(launcher: Launcher) {
+        ComposeBottomSheet.show(launcher) {
+            CreateAppGroupContent(
+                onCreate = { members ->
+                    AppGroupCreator.create(launcher, members)
+                    close(true)
+                },
+                onDismiss = { close(true) },
+                modifier = Modifier.padding(bottom = navigationBarHeight(launcher).dp),
+            )
+        }
+    }
+
+    /**
+     * The launcher window neither dispatches insets into the sheet nor carries a bottom inset in
+     * its device profile, so the navigation bar has to be measured directly. Without this the
+     * buttons end up underneath it, where taps go to the navigation bar instead.
+     */
+    private fun navigationBarHeight(launcher: Launcher): Float {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return 0f
+        val windowManager: WindowManager = launcher.requireSystemService()
+        val inset = windowManager.currentWindowMetrics.windowInsets
+            .getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars())
+        return inset.bottom / launcher.resources.displayMetrics.density
+    }
+
+    @Composable
+    private fun CreateAppGroupContent(
+        onCreate: (List<App>) -> Unit,
+        onDismiss: () -> Unit,
+        modifier: Modifier = Modifier,
+    ) {
+        val context = LocalContext.current
+        val apps by appsState()
+        var memberCount by remember { mutableIntStateOf(AppGroup.MIN_MEMBERS) }
+        val selection = remember { mutableStateListOf<ComponentKey>() }
+
+        fun setMemberCount(count: Int) {
+            memberCount = count
+            while (selection.size > count) {
+                selection.removeAt(selection.lastIndex)
+            }
+        }
+
+        fun toggle(app: App) {
+            if (selection.remove(app.key)) return
+            if (selection.size < memberCount) selection.add(app.key)
+        }
+
+        val forceResizableEnabled = remember { FreeformSupport.isForceResizableEnabled(context) }
+        val selectedApps = selection.mapNotNull { key -> apps.find { it.key == key } }
+        val needsForceResizable = !forceResizableEnabled && selectedApps.any { it.isNonResizeable }
+
+        ModalBottomSheetContent(
+            modifier = modifier,
+            title = { Text(stringResource(R.string.app_group)) },
+            text = { Text(stringResource(R.string.app_group_description)) },
+            buttons = {
+                OutlinedButton(onClick = onDismiss) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    enabled = selectedApps.size == memberCount,
+                    onClick = { onCreate(selectedApps) },
+                ) {
+                    Text(stringResource(R.string.app_group_create))
+                }
+            },
+        ) {
+            Column {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                ) {
+                    for (count in AppGroup.MIN_MEMBERS..AppGroup.MAX_MEMBERS) {
+                        FilterChip(
+                            selected = memberCount == count,
+                            onClick = { setMemberCount(count) },
+                            label = { Text(stringResource(R.string.app_group_member_count, count)) },
+                        )
+                    }
+                }
+                Text(
+                    text = stringResource(
+                        R.string.app_group_selected_count,
+                        selection.size,
+                        memberCount,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+                if (needsForceResizable) {
+                    Text(
+                        text = stringResource(R.string.app_group_force_resizable_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                }
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = APP_LIST_MAX_HEIGHT_DP.dp),
+                ) {
+                    if (apps.isEmpty()) {
+                        items(PLACEHOLDER_COUNT) { AppItemPlaceholder() }
+                    } else {
+                        items(apps, key = { it.key.toString() }) { app ->
+                            AppItem(
+                                app = app,
+                                onClick = ::toggle,
+                                endWidget = {
+                                    Checkbox(
+                                        checked = app.key in selection,
+                                        onCheckedChange = null,
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private const val PLACEHOLDER_COUNT = 8
+}

@@ -103,6 +103,7 @@ class WorkspaceItemProcessor(
             }
             when (c.itemType) {
                 Favorites.ITEM_TYPE_APPLICATION,
+                Favorites.ITEM_TYPE_SHORTCUT,
                 Favorites.ITEM_TYPE_DEEP_SHORTCUT -> processAppOrDeepShortcut()
                 Favorites.ITEM_TYPE_FOLDER,
                 Favorites.ITEM_TYPE_APP_PAIR -> processFolderOrAppPair()

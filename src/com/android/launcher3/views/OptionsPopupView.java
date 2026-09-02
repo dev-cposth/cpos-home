@@ -54,6 +54,7 @@ import com.patrykmichalik.opto.core.PreferenceExtensionsKt;
 import java.util.ArrayList;
 import java.util.List;
 
+import app.lawnchair.appgroup.AppGroupSheet;
 import app.lawnchair.preferences2.PreferenceManager2;
 import app.lawnchair.ui.popup.LauncherOptionsPopup;
 
@@ -204,8 +205,14 @@ public class OptionsPopupView<T extends Context & ActivityContext> extends Arrow
             OptionsPopupView::enterHomeGardening,
             OptionsPopupView::startWallpaperPicker,
             OptionsPopupView::onWidgetsClicked,
-            OptionsPopupView::startSettings
+            OptionsPopupView::startSettings,
+            OptionsPopupView::createAppGroup
         );
+    }
+
+    private static boolean createAppGroup(View view) {
+        AppGroupSheet.INSTANCE.show(Launcher.getLauncher(view.getContext()));
+        return true;
     }
 
     private static boolean enterHomeGardening(View view) {

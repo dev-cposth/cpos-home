@@ -498,6 +498,7 @@ public class GridSizeMigrationUtil {
                     // calculate weight
                     switch (entry.itemType) {
                         case LauncherSettings.Favorites.ITEM_TYPE_DEEP_SHORTCUT:
+                        case LauncherSettings.Favorites.ITEM_TYPE_SHORTCUT:
                         case LauncherSettings.Favorites.ITEM_TYPE_APPLICATION: {
                             entry.mIntent = c.getString(indexIntent);
                             verifyIntent(c.getString(indexIntent));
@@ -580,6 +581,7 @@ public class GridSizeMigrationUtil {
                     // calculate weight
                     switch (entry.itemType) {
                         case LauncherSettings.Favorites.ITEM_TYPE_DEEP_SHORTCUT:
+                        case LauncherSettings.Favorites.ITEM_TYPE_SHORTCUT:
                         case LauncherSettings.Favorites.ITEM_TYPE_APPLICATION: {
                             entry.mIntent = c.getString(indexIntent);
                             verifyIntent(entry.mIntent);

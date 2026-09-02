@@ -68,10 +68,14 @@ class App(context: Context, private val info: LauncherActivityInfo) {
     val icon: Bitmap
     val key = ComponentKey(info.componentName, info.user)
 
+    /** True for apps that declare `resizeableActivity="false"` and so need force resizable on. */
+    val isNonResizeable: Boolean
+
     init {
         val appInfo = AppInfo(context, info, info.user)
         LauncherAppState.getInstance(context).iconCache.getTitleAndIcon(appInfo, false)
         icon = appInfo.bitmap.icon
+        isNonResizeable = appInfo.isNonResizeable
     }
 
     fun toAppInfo(context: Context): AppInfo {

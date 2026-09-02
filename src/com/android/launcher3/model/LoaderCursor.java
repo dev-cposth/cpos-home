@@ -217,7 +217,10 @@ public class LoaderCursor extends CursorWrapper {
 
     public IconRequestInfo<WorkspaceItemInfo> createIconRequestInfo(
             WorkspaceItemInfo wai, boolean useLowResIcon) {
-        byte[] iconBlob = itemType == Favorites.ITEM_TYPE_DEEP_SHORTCUT || restoreFlag != 0
+        // Legacy shortcuts have no source to reload their icon from, so it only lives in the db.
+        byte[] iconBlob = itemType == Favorites.ITEM_TYPE_DEEP_SHORTCUT
+                || itemType == Favorites.ITEM_TYPE_SHORTCUT
+                || restoreFlag != 0
                 ? getIconBlob()
                 : null;
 
