@@ -20,6 +20,7 @@ import android.app.ActivityOptions
 import android.app.WindowConfiguration
 import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.content.pm.LauncherApps
 import android.graphics.Rect
 import android.os.Build
@@ -27,11 +28,13 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.util.Log
+import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.annotation.RequiresApi
 import app.lawnchair.util.requireSystemService
+import com.android.launcher3.Launcher
 import com.android.launcher3.R
 import com.android.launcher3.model.data.AppInfo
 import com.android.launcher3.util.ComponentKey
@@ -75,7 +78,22 @@ object AppGroupLauncher {
      */
     private const val KEY_LAUNCH_WINDOWING_MODE = "android.activity.windowingMode"
 
-    fun launch(context: Context, members: List<ComponentKey>) {
+    /**
+     * Opens the group carried by [intent] from the launcher it was tapped in, which is the one
+     * place the tiles can be filled in straight away. [source] is the icon that was tapped, which
+     * the placeholder cards fan out from.
+     */
+    fun launchFromLauncher(launcher: Launcher, source: View?, intent: Intent) {
+        launch(launcher, AppGroup.getMembers(launcher, intent), launcher, source)
+    }
+
+    @JvmOverloads
+    fun launch(
+        context: Context,
+        members: List<ComponentKey>,
+        launcher: Launcher? = null,
+        source: View? = null,
+    ) {
         if (members.size < AppGroup.MIN_MEMBERS) {
             Log.w(TAG, "Ignoring app group with ${members.size} member(s)")
             Toast.makeText(context, R.string.app_group_not_available, Toast.LENGTH_SHORT).show()
@@ -85,16 +103,23 @@ object AppGroupLauncher {
             Toast.makeText(context, R.string.app_group_freeform_disabled, Toast.LENGTH_LONG).show()
             return
         }
-        launchTiled(context, members)
+        launchTiled(context, members, launcher, source)
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
-    private fun launchTiled(context: Context, members: List<ComponentKey>) {
+    private fun launchTiled(
+        context: Context,
+        members: List<ComponentKey>,
+        launcher: Launcher?,
+        source: View?,
+    ) {
         val tiles = AppGroupLayout.tile(getUsableArea(context), members.size)
         // The activity that starts a group finishes immediately, so the delayed launches have to
         // run on a context that outlives it.
         val appContext = context.applicationContext
         val handler = Handler(Looper.getMainLooper())
+
+        launcher?.let { AppGroupPlaceholders.show(it, source, members, tiles, LAUNCH_SPACING_MS) }
 
         // Launched in group order, so the member the user put first is also the first one up.
         members.forEachIndexed { index, member ->

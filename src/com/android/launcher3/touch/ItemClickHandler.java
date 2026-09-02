@@ -39,6 +39,8 @@ import android.view.View;
 import android.view.View.OnClickListener;
 import android.widget.Toast;
 
+import app.lawnchair.appgroup.AppGroup;
+import app.lawnchair.appgroup.AppGroupLauncher;
 import com.android.launcher3.BubbleTextView;
 import com.android.launcher3.BuildConfig;
 import com.android.launcher3.Flags;
@@ -365,6 +367,14 @@ public class ItemClickHandler {
      */
     public static void onClickAppShortcut(View v, WorkspaceItemInfo shortcut, Launcher launcher) {
         if (shortcut.isDisabled() && handleDisabledItemClicked(shortcut, launcher)) {
+            return;
+        }
+
+        // An app group opens several apps at once, and it is handled here rather than by starting
+        // its shortcut so that the launcher can fill the tiles in while those apps start up.
+        Intent groupIntent = shortcut.getIntent();
+        if (groupIntent != null && AppGroup.INSTANCE.isAppGroupIntent(groupIntent)) {
+            AppGroupLauncher.INSTANCE.launchFromLauncher(launcher, v, groupIntent);
             return;
         }
 
