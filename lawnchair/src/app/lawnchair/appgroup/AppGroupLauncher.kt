@@ -42,11 +42,11 @@ import com.android.launcher3.util.Executors.MAIN_EXECUTOR
 import com.android.launcher3.util.Executors.UI_HELPER_EXECUTOR
 
 /**
- * Opens the members of an app group side by side as freeform windows.
+ * Opens the members of an app group side by side as tiled windows.
  *
  * Split screen is driven by the system UI and is out of reach for a launcher that is not part of
  * the system image, so the windows are tiled by hand instead: every member is launched into
- * freeform with the bounds of its own slice of the screen.
+ * multi-window with the bounds of its own slice of the screen.
  */
 object AppGroupLauncher {
 
@@ -85,6 +85,32 @@ object AppGroupLauncher {
      * has not changed since the option was introduced.
      */
     private const val KEY_LAUNCH_WINDOWING_MODE = "android.activity.windowingMode"
+
+    /**
+     * The windowing mode the members are launched in.
+     *
+     * Freeform is the obvious choice and the wrong one. WindowManager reads freeform launch bounds
+     * as a proposal: TaskLaunchParamsModifier scans every freeform task already on the display and,
+     * as soon as a corner of the new window lands within four pixels of one of theirs, it slides
+     * the window away by a sixteenth of the display per step until the overlap is gone. A group
+     * opened while another group's windows are still around therefore has every one of its members
+     * pushed off its tile, and reopening it does not put them back, because launch bounds are only
+     * read when the task is created. Measured on a C9D at 1920x1080: 120px sideways, 67px down.
+     *
+     * Multi-window takes the bounds as given. The same modifier leaves them alone for every mode
+     * but freeform, and multi-window tasks are not counted as conflicts by the freeform scan
+     * either. The windows are laid out, drawn, focused and dismissed exactly as the freeform ones
+     * were, and on ROMs that draw a caption bar over a freeform window, such as the rk3576 one,
+     * the members keep the whole tile to themselves instead.
+     *
+     * The one thing the members see differently is `smallestScreenWidthDp`. WindowConfiguration
+     * counts freeform and picture-in-picture as floating and takes the value from the window, but
+     * multi-window is not floating, so it comes from the display: 815dp rather than the 483dp of
+     * the tile on an rk3576. A member whose resources are cut at `sw600dp` therefore picks its
+     * tablet layout inside a phone-sized window. None of the POS apps in use here lay themselves
+     * out differently over it, and it is the price of windows that stay where they are put.
+     */
+    private const val LAUNCH_WINDOWING_MODE = WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW
 
     /**
      * Opens the group carried by [intent] from the launcher it was tapped in, which is the one
@@ -230,7 +256,7 @@ object AppGroupLauncher {
         val options = ActivityOptions.makeBasic()
             .setLaunchBounds(bounds)
             .toBundle()
-            .apply { putInt(KEY_LAUNCH_WINDOWING_MODE, WindowConfiguration.WINDOWING_MODE_FREEFORM) }
+            .apply { putInt(KEY_LAUNCH_WINDOWING_MODE, LAUNCH_WINDOWING_MODE) }
         try {
             if (member.user == Process.myUserHandle()) {
                 context.startActivity(AppInfo.makeLaunchIntent(member.componentName), options)

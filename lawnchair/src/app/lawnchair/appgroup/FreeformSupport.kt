@@ -26,9 +26,10 @@ import com.android.launcher3.Utilities
 /**
  * The two system settings an app group needs.
  *
- * `enable_freeform_support` lets us launch into [android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM],
- * and `force_resizable_activities` keeps apps that declare `resizeableActivity="false"` (Shopee
- * Partner is one) from being letterboxed with a restart button instead of filling their window.
+ * `enable_freeform_support` is what turns multi-window on for a display like this one, which is
+ * what lets us give a window bounds of our own at all, and `force_resizable_activities` keeps apps
+ * that declare `resizeableActivity="false"` (Shopee Partner is one) from being letterboxed with a
+ * restart button instead of filling their window.
  *
  * ActivityTaskManagerService reads both once while booting, so writing them only takes effect after
  * a restart. We can write them ourselves when WRITE_SECURE_SETTINGS has been granted over adb,
