@@ -81,23 +81,28 @@ object AppGroupLauncher {
     /**
      * The least time between one member going out and the next.
      *
-     * A resumed activity is not an app that has come up. The usage events report the resume a
-     * couple of hundred milliseconds into a start, while the app is still building itself, so
-     * handing over on that alone puts the next start straight on top of this one, and windows that
-     * arrive together are collected into one transition and come up together. Caught on an rk3576
-     * with two members 73ms apart, that is what leaves Wongnai Merchant on its own splash screen
-     * for good.
+     * A resumed activity is not an app that has come up: the usage events report the resume a
+     * couple of hundred milliseconds into a start, while the app is still building itself. Handing
+     * over on that alone puts the next start straight on top of this one, and launches that arrive
+     * together are collected into one transition, which keeps every window in it hidden until the
+     * slowest has drawn. Spread out, each window shows as soon as its own app is ready, and that is
+     * what the gap is for.
      *
-     * Paying the gap only for a start that has to build everything, and not for one that only has
-     * to bring an activity back, would be better, but a launcher cannot ask which of the two a
-     * start is about to be. Whether the app has a process is the obvious stand-in and it is wrong:
-     * in that same capture a Firebase telemetry service had brought Grab Merchant's process up 0.7
-     * seconds before the group was opened, so a process was there while the task and the whole UI
-     * still had to be built, the gap was skipped on the strength of it, and the next member went
-     * out 73ms behind. So every member waits, and the gap is kept short enough to pay blind.
+     * It is not what stops Wongnai Merchant sticking on its splash screen, which is what it was
+     * first put here for. Spacing the members did seem to settle that, but caught in the act on an
+     * rk3576 they had gone out a clean second apart and it stalled anyway. What it leaves in the
+     * log is `FabricUIManagerBinding::reportMount: Surface with id -1 is not found`: the app is
+     * React Native, its view tree is built and correctly laid out in the tile, and its renderer
+     * has nowhere to mount it. Both stalls caught in the act were in a process that had lived
+     * through several rebuilds of the activity, and only killing the app put either right. It is
+     * the app's own runtime, out of reach from here.
      *
      * Counted from the member's own launch rather than from its resume, so a slow one does not pay
-     * for the same wait twice.
+     * for the same wait twice. Every member pays it, because whether a start has to build the whole
+     * UI or only bring an activity back is not something a launcher can ask. Whether the app has a
+     * process is the obvious stand-in and it is wrong: a Firebase telemetry service had brought
+     * Grab Merchant's process up 0.7 seconds before one group was opened, so a process was there
+     * while the task and the whole UI still had to be built.
      */
     private const val LAUNCH_GAP_MS = 1000L
 
