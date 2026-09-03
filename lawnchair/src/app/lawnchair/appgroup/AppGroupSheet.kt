@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
@@ -54,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import app.lawnchair.ui.ModalBottomSheetContent
 import app.lawnchair.ui.preferences.components.AppItem
 import app.lawnchair.ui.preferences.components.AppItemPlaceholder
+import app.lawnchair.ui.util.keepScrollGesture
 import app.lawnchair.util.App
 import app.lawnchair.util.appsState
 import app.lawnchair.util.requireSystemService
@@ -105,6 +107,7 @@ object AppGroupSheet {
         var memberCount by remember { mutableIntStateOf(AppGroup.MIN_MEMBERS) }
         var name by remember { mutableStateOf("") }
         val selection = remember { mutableStateListOf<ComponentKey>() }
+        val listState = rememberLazyListState()
 
         fun setMemberCount(count: Int) {
             memberCount = count
@@ -194,9 +197,11 @@ object AppGroupSheet {
                         )
                     }
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = APP_LIST_MAX_HEIGHT_DP.dp),
+                            .heightIn(max = APP_LIST_MAX_HEIGHT_DP.dp)
+                            .keepScrollGesture(listState),
                     ) {
                         if (apps.isEmpty()) {
                             items(PLACEHOLDER_COUNT) { AppItemPlaceholder() }
