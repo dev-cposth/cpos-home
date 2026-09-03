@@ -49,7 +49,7 @@ internal object AppGroupPlaceholders {
     private const val OPEN_DURATION_MS = 200L
 
     /** Delay between one card leaving the icon and the next, which is what fans the stack out. */
-    private const val OPEN_STAGGER_MS = 35L
+    private const val OPEN_STAGGER_MS = 50L
 
     /**
      * How long the cards last while the group stays in front. A card is hidden by the window that
