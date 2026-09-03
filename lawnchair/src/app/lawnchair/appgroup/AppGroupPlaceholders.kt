@@ -52,11 +52,12 @@ internal object AppGroupPlaceholders {
     private const val OPEN_STAGGER_MS = 35L
 
     /**
-     * How long a card outlives the launch it stands in for, for as long as the group stays in
-     * front. A card is hidden by the window that replaces it rather than by being removed, so this
-     * only has to outlast a cold start; leaving the group takes the cards down on the spot.
+     * How long the cards last while the group stays in front. A card is hidden by the window that
+     * replaces it rather than by being removed, so this is only a backstop against a card that no
+     * window ever covers: leaving the group takes the cards down on the spot, and it has to
+     * outlast a whole group cold starting one member at a time.
      */
-    private const val LIFETIME_MS = 6000L
+    private const val LIFETIME_MS = 12000L
 
     /** Largest an icon may be drawn, as a fraction of the shorter side of its tile. */
     private const val MAX_ICON_SCALE = 1 / 3f
@@ -73,7 +74,6 @@ internal object AppGroupPlaceholders {
         source: View?,
         members: List<ComponentKey>,
         tiles: List<Rect>,
-        spacingMs: Long,
     ) {
         val dragLayer = launcher.dragLayer
         val origin = originOf(launcher, source, tiles)
@@ -82,8 +82,7 @@ internal object AppGroupPlaceholders {
             val card = createCard(launcher, member, tile)
             dragLayer.addView(card, layoutParamsFor(tile))
             animateOpen(card, tile, origin, index)
-            // Removed per card, so that a card whose app opened early does not outstay the group.
-            card.postDelayed({ dragLayer.removeView(card) }, index * spacingMs + LIFETIME_MS)
+            card.postDelayed({ dragLayer.removeView(card) }, LIFETIME_MS)
             card
         }
         removeOnReturnToLauncher(dragLayer, cards)

@@ -18,14 +18,14 @@ package app.lawnchair.appgroup
 
 import android.app.ActivityOptions
 import android.app.WindowConfiguration
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
 import android.graphics.Rect
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.os.Process
 import android.util.Log
 import android.view.View
@@ -38,6 +38,8 @@ import com.android.launcher3.Launcher
 import com.android.launcher3.R
 import com.android.launcher3.model.data.AppInfo
 import com.android.launcher3.util.ComponentKey
+import com.android.launcher3.util.Executors.MAIN_EXECUTOR
+import com.android.launcher3.util.Executors.UI_HELPER_EXECUTOR
 
 /**
  * Opens the members of an app group side by side as freeform windows.
@@ -51,24 +53,30 @@ object AppGroupLauncher {
     private const val TAG = "AppGroupLauncher"
 
     /**
-     * How far apart the members are launched.
+     * How long a member is given to come up before the next one is launched anyway.
      *
-     * Opening the whole group in one pass leaves Wongnai Merchant stuck on its splash screen: its
-     * first layout comes out at the wrong size, which is visible as a blurry splash logo, and it
-     * never recovers on its own. Resizing its task by a single pixel snaps it straight to the real
-     * UI, so this is a race inside the app's own start-up rather than a window we size wrong, and
-     * spacing the launches out does not remove the race, it only makes it much rarer.
+     * Two members cold starting at the same time leave Wongnai Merchant stuck on its splash
+     * screen: its first layout comes out at the wrong size, which is visible as a blurry splash
+     * logo, and it never recovers on its own. Resizing its task by a single pixel snaps it
+     * straight to the real UI, so this is a race inside the app's own start-up rather than a
+     * window we size wrong, and there is nothing a launcher can do about it but keep the cold
+     * starts off each other.
      *
-     * Measured on a C9D, cold launching all three POS apps: 2000ms did not stall once in 20 tries,
-     * 1000ms stalled 3 times in 16, 700ms once in 4, and 400ms stalled every time. Shorten this
-     * only against fresh numbers.
+     * Measured on a C9D, cold launching all three POS apps at once: every attempt stalled, while
+     * a group where only one member had to cold start came up clean every time. So the members
+     * are launched one after the other, each one waiting for the one before it to be up rather
+     * than for a fixed gap, and this is only the point at which a member that never reports back
+     * stops holding up the rest.
      *
-     * The spacing pays for itself either way. WindowManager collects launches that arrive together
-     * into one transition and keeps every window in it hidden until the slowest member has drawn,
-     * so a group opened in one pass appears all at once, as late as its slowest cold start. Spread
-     * out, each window shows as soon as its own app is ready.
+     * Waiting also pays for itself on the window side. WindowManager collects launches that
+     * arrive together into one transition and keeps every window in it hidden until the slowest
+     * member has drawn, so a group opened in one pass appears all at once, as late as its slowest
+     * cold start. Spread out, each window shows as soon as its own app is ready.
      */
-    private const val LAUNCH_SPACING_MS = 2000L
+    private const val LAUNCH_TIMEOUT_MS = 2000L
+
+    /** How often the usage events are read while waiting for a member to come up. */
+    private const val READY_POLL_MS = 50L
 
     /**
      * [ActivityOptions.setLaunchWindowingMode] is hidden API and blocked for a normal app at
@@ -114,17 +122,106 @@ object AppGroupLauncher {
         source: View?,
     ) {
         val tiles = AppGroupLayout.tile(getUsableArea(context), members.size)
-        // The activity that starts a group finishes immediately, so the delayed launches have to
-        // run on a context that outlives it.
+        // The activity that starts a group finishes immediately, so the launches that follow it
+        // have to run on a context that outlives it.
         val appContext = context.applicationContext
-        val handler = Handler(Looper.getMainLooper())
 
-        launcher?.let { AppGroupPlaceholders.show(it, source, members, tiles, LAUNCH_SPACING_MS) }
+        launcher?.let { AppGroupPlaceholders.show(it, source, members, tiles) }
 
         // Launched in group order, so the member the user put first is also the first one up.
-        members.forEachIndexed { index, member ->
-            val bounds = tiles[index]
-            handler.postDelayed({ launchMember(appContext, member, bounds) }, index * LAUNCH_SPACING_MS)
+        launchInOrder(appContext, members, tiles, 0)
+    }
+
+    /**
+     * Launches the member at [index] and hands over to the next one once it is up, so a group
+     * whose members are already open opens in one go and a group that has to cold start waits
+     * around each cold start rather than around a gap picked in advance.
+     */
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun launchInOrder(
+        context: Context,
+        members: List<ComponentKey>,
+        tiles: List<Rect>,
+        index: Int,
+    ) {
+        val member = members[index]
+        val launchedAt = System.currentTimeMillis()
+        launchMember(context, member, tiles[index])
+        if (index == members.lastIndex) return
+        onceUp(context, member, launchedAt) {
+            launchInOrder(context, members, tiles, index + 1)
+        }
+    }
+
+    /**
+     * Runs [onUp] on the main thread once [member] has resumed, or once [LAUNCH_TIMEOUT_MS] has
+     * passed, whichever comes first.
+     *
+     * Usage events are the only account of another app's activities that a launcher outside the
+     * system image can read, and they are treated as a way to move on early rather than as the
+     * thing that moves the group along: the timeout is posted on its own, so a member that never
+     * reports back, or a reading of the events that fails, holds up the rest of the group by no
+     * more than that. Where the permission behind the events is missing the query simply stays
+     * empty and every member waits out the timeout, which is the fixed spacing this used to have.
+     */
+    private fun onceUp(context: Context, member: ComponentKey, launchedAt: Long, onUp: () -> Unit) {
+        val handOver = OnceRunnable(onUp)
+        MAIN_EXECUTOR.handler.postDelayed(handOver, LAUNCH_TIMEOUT_MS)
+        pollUntilResumed(context, member, launchedAt, handOver)
+    }
+
+    private fun pollUntilResumed(
+        context: Context,
+        member: ComponentKey,
+        launchedAt: Long,
+        handOver: Runnable,
+    ) {
+        val usageStats: UsageStatsManager = context.requireSystemService()
+        val handler = UI_HELPER_EXECUTOR.handler
+        handler.postDelayed(
+            object : Runnable {
+                override fun run() {
+                    // Past the timeout the member has been handed over already.
+                    if (System.currentTimeMillis() - launchedAt >= LAUNCH_TIMEOUT_MS) return
+                    if (hasResumed(usageStats, member, launchedAt)) {
+                        MAIN_EXECUTOR.execute(handOver)
+                    } else {
+                        handler.postDelayed(this, READY_POLL_MS)
+                    }
+                }
+            },
+            READY_POLL_MS,
+        )
+    }
+
+    /** Whether [member] has had an activity resumed since [since]. */
+    private fun hasResumed(usageStats: UsageStatsManager, member: ComponentKey, since: Long): Boolean {
+        val events = try {
+            usageStats.queryEvents(since, System.currentTimeMillis())
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Unable to read usage events", e)
+            return false
+        }
+        val event = UsageEvents.Event()
+        while (events.getNextEvent(event)) {
+            if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED &&
+                event.packageName == member.componentName.packageName
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /** Runs [action] the first time it is run and does nothing after that. Main thread only. */
+    private class OnceRunnable(private val action: () -> Unit) : Runnable {
+
+        private var done = false
+
+        override fun run() {
+            if (done) return
+            done = true
+            action()
         }
     }
 
