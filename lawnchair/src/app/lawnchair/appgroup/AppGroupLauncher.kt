@@ -16,7 +16,6 @@
 
 package app.lawnchair.appgroup
 
-import android.app.ActivityManager
 import android.app.ActivityOptions
 import android.app.WindowConfiguration
 import android.app.usage.UsageEvents
@@ -67,7 +66,7 @@ object AppGroupLauncher {
      * a group where only one member had to cold start came up clean every time. So the members are
      * launched one after the other rather than all at once, and this is only the point at which a
      * member that never reports back stops holding up the rest. What counts as far enough apart is
-     * [COLD_START_MS].
+     * [LAUNCH_GAP_MS].
      *
      * Waiting also pays for itself on the window side. WindowManager collects launches that
      * arrive together into one transition and keeps every window in it hidden until the slowest
@@ -80,28 +79,27 @@ object AppGroupLauncher {
     private const val READY_POLL_MS = 50L
 
     /**
-     * How long the next member is held back when this one had to start from nothing.
+     * The least time between one member going out and the next.
      *
      * A resumed activity is not an app that has come up. The usage events report the resume a
-     * couple of hundred milliseconds into a cold start, while the app is still building itself, so
-     * handing over there drops the next cold start straight on top of this one, which is the one
-     * thing launching the members one at a time is meant to prevent.
+     * couple of hundred milliseconds into a start, while the app is still building itself, so
+     * handing over on that alone puts the next start straight on top of this one, and windows that
+     * arrive together are collected into one transition and come up together. Caught on an rk3576
+     * with two members 73ms apart, that is what leaves Wongnai Merchant on its own splash screen
+     * for good.
      *
-     * Measured on an rk3576 with a group of three: handed over on the resume the members went out
-     * 130ms to 350ms apart and Wongnai Merchant sat on its splash screen every attempt, on freeform
-     * and on multi-window alike, while the same three spaced three seconds apart came up clean.
+     * Paying the gap only for a start that has to build everything, and not for one that only has
+     * to bring an activity back, would be better, but a launcher cannot ask which of the two a
+     * start is about to be. Whether the app has a process is the obvious stand-in and it is wrong:
+     * in that same capture a Firebase telemetry service had brought Grab Merchant's process up 0.7
+     * seconds before the group was opened, so a process was there while the task and the whole UI
+     * still had to be built, the gap was skipped on the strength of it, and the next member went
+     * out 73ms behind. So every member waits, and the gap is kept short enough to pay blind.
      *
-     * The stall wants a slow cold start as much as it wants company, though. Once those apps had
-     * been through a few starts it stopped happening at any spacing at all, down to none, on a
-     * loaded device and straight off a reboot, so there was no failure left to narrow this against.
-     * It is a margin rather than a measured minimum: several times the spacing that was seen to
-     * fail, half of the spacing that was seen to work.
-     *
-     * Only a member that has no process of its own pays it, counted from its own launch, so it is
-     * spent once per member that really does have to start from nothing. A member that is already
-     * running still hands over as soon as it resumes, which is what reopening a group costs.
+     * Counted from the member's own launch rather than from its resume, so a slow one does not pay
+     * for the same wait twice.
      */
-    private const val COLD_START_MS = 1500L
+    private const val LAUNCH_GAP_MS = 1000L
 
     /**
      * [ActivityOptions.setLaunchWindowingMode] is hidden API and blocked for a normal app at
@@ -184,9 +182,8 @@ object AppGroupLauncher {
     }
 
     /**
-     * Launches the member at [index] and hands over to the next one once it is up, so a group whose
-     * members are already open opens in one go and only the ones that have to cold start are given
-     * the room a cold start needs.
+     * Launches the member at [index] and hands over to the next one once it is up and a whole
+     * [LAUNCH_GAP_MS] has passed since it went out, whichever comes later.
      */
     @RequiresApi(Build.VERSION_CODES.R)
     private fun launchInOrder(
@@ -196,36 +193,17 @@ object AppGroupLauncher {
         index: Int,
     ) {
         val member = members[index]
-        val settleFor = if (hasProcess(context, member)) 0L else COLD_START_MS
         val launchedAt = System.currentTimeMillis()
         launchMember(context, member, tiles[index])
         if (index == members.lastIndex) return
         onceUp(context, member, launchedAt) {
             val handOver = Runnable { launchInOrder(context, members, tiles, index + 1) }
-            val settleLeft = launchedAt + settleFor - System.currentTimeMillis()
-            if (settleLeft > 0) {
-                MAIN_EXECUTOR.handler.postDelayed(handOver, settleLeft)
+            val gapLeft = launchedAt + LAUNCH_GAP_MS - System.currentTimeMillis()
+            if (gapLeft > 0) {
+                MAIN_EXECUTOR.handler.postDelayed(handOver, gapLeft)
             } else {
                 handOver.run()
             }
-        }
-    }
-
-    /**
-     * Whether [member]'s app already has a process, so that starting it is not a cold start.
-     *
-     * A cached process counts as having one: only its activity has to be built again, which is the
-     * quick path this is here to keep. Reading the importance needs PACKAGE_USAGE_STATS, and where
-     * that is missing every member is taken for a cold start, which is slower but never wrong.
-     */
-    private fun hasProcess(context: Context, member: ComponentKey): Boolean {
-        val activityManager: ActivityManager = context.requireSystemService()
-        return try {
-            activityManager.getPackageImportance(member.componentName.packageName) !=
-                ActivityManager.RunningAppProcessInfo.IMPORTANCE_GONE
-        } catch (e: SecurityException) {
-            Log.w(TAG, "Unable to read the importance of ${member.componentName.packageName}", e)
-            false
         }
     }
 
