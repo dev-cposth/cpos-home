@@ -22,6 +22,7 @@ import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.util.DisplayMetrics
 import android.view.View
+import android.view.ViewTreeObserver
 import android.widget.ImageView
 import app.lawnchair.util.requireSystemService
 import com.android.app.animation.Interpolators
@@ -51,8 +52,9 @@ internal object AppGroupPlaceholders {
     private const val OPEN_STAGGER_MS = 35L
 
     /**
-     * How long a card outlives the launch it stands in for. A card is hidden by the window that
-     * replaces it rather than by being removed, so this only has to outlast a cold start.
+     * How long a card outlives the launch it stands in for, for as long as the group stays in
+     * front. A card is hidden by the window that replaces it rather than by being removed, so this
+     * only has to outlast a cold start; leaving the group takes the cards down on the spot.
      */
     private const val LIFETIME_MS = 6000L
 
@@ -75,14 +77,44 @@ internal object AppGroupPlaceholders {
     ) {
         val dragLayer = launcher.dragLayer
         val origin = originOf(launcher, source, tiles)
-        members.forEachIndexed { index, member ->
+        val cards = members.mapIndexed { index, member ->
             val tile = tiles[index]
             val card = createCard(launcher, member, tile)
             dragLayer.addView(card, layoutParamsFor(tile))
             animateOpen(card, tile, origin, index)
             // Removed per card, so that a card whose app opened early does not outstay the group.
             card.postDelayed({ dragLayer.removeView(card) }, index * spacingMs + LIFETIME_MS)
+            card
         }
+        removeOnReturnToLauncher(dragLayer, cards)
+    }
+
+    /**
+     * Takes the remaining cards down the moment the launcher is back in front.
+     *
+     * A card only passes for the window it stands in for while that window is what the user is
+     * looking at. Leaving a group early, before the windows are up, puts the home screen back on
+     * top of them, and a card left behind would sit there as a blank square over the wallpaper
+     * until its own time ran out.
+     *
+     * Window focus is the signal rather than the launcher's lifecycle, because freeform windows
+     * leave the launcher visible behind them and it is not always stopped while a group is in use.
+     */
+    private fun removeOnReturnToLauncher(dragLayer: BaseDragLayer<*>, cards: List<View>) {
+        var leftLauncher = false
+        dragLayer.viewTreeObserver.addOnWindowFocusChangeListener(
+            object : ViewTreeObserver.OnWindowFocusChangeListener {
+                override fun onWindowFocusChanged(hasFocus: Boolean) {
+                    if (!hasFocus) {
+                        leftLauncher = true
+                        return
+                    }
+                    if (!leftLauncher) return
+                    cards.forEach { dragLayer.removeView(it) }
+                    dragLayer.viewTreeObserver.removeOnWindowFocusChangeListener(this)
+                }
+            },
+        )
     }
 
     /** Where the cards start out: the icon that was tapped, or the middle of the group if it is gone. */
