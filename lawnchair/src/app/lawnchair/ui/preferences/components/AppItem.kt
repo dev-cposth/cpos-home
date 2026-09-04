@@ -26,7 +26,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
 import app.lawnchair.ui.placeholder.PlaceholderHighlight
@@ -42,19 +44,24 @@ fun AppItem(
     icon: Bitmap,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     widget: (@Composable () -> Unit)? = null,
     endWidget: (@Composable () -> Unit)? = null,
 ) {
+    val imageBitmap = remember(icon) { icon.asImageBitmap() }
     AppItemLayout(
         modifier = modifier
-            .clickable(onClick = onClick),
+            .clickable(enabled = enabled, onClick = onClick),
+        enabled = enabled,
         widget = widget,
         endWidget = endWidget,
         icon = {
             Image(
-                bitmap = icon.asImageBitmap(),
+                bitmap = imageBitmap,
                 contentDescription = null,
-                modifier = Modifier.size(30.dp),
+                modifier = Modifier
+                    .size(30.dp)
+                    .alpha(if (enabled) 1f else DISABLED_ALPHA),
             )
         },
         title = { Text(text = label) },
@@ -65,6 +72,7 @@ fun AppItem(
 fun AppItem(
     app: App,
     onClick: (app: App) -> Unit,
+    enabled: Boolean = true,
     widget: (@Composable () -> Unit)? = null,
     endWidget: (@Composable () -> Unit)? = null,
 ) {
@@ -72,6 +80,7 @@ fun AppItem(
         label = app.label,
         icon = app.icon,
         onClick = { onClick(app) },
+        enabled = enabled,
         widget = widget,
         endWidget = endWidget,
     )
@@ -130,12 +139,14 @@ private fun AppItemLayout(
     icon: @Composable () -> Unit,
     title: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     widget: (@Composable () -> Unit)? = null,
     endWidget: (@Composable () -> Unit)? = null,
 ) {
     PreferenceTemplate(
         title = title,
         modifier = modifier,
+        enabled = enabled,
         startWidget = {
             widget?.let {
                 it()
@@ -147,3 +158,6 @@ private fun AppItemLayout(
         verticalPadding = 12.dp,
     )
 }
+
+/** Matches the dimming `PreferenceTemplate` applies to a disabled row. */
+private const val DISABLED_ALPHA = 0.38f

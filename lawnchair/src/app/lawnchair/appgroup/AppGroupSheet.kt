@@ -62,7 +62,6 @@ import app.lawnchair.util.requireSystemService
 import app.lawnchair.views.ComposeBottomSheet
 import com.android.launcher3.Launcher
 import com.android.launcher3.R
-import com.android.launcher3.util.ComponentKey
 
 /** Sheet that creates an app group, opened from the home screen long press menu. */
 object AppGroupSheet {
@@ -106,7 +105,7 @@ object AppGroupSheet {
         val maxMembers = AppGroup.maxMembers(context)
         var memberCount by remember { mutableIntStateOf(AppGroup.MIN_MEMBERS) }
         var name by remember { mutableStateOf("") }
-        val selection = remember { mutableStateListOf<ComponentKey>() }
+        val selection = remember { mutableStateListOf<App>() }
         val listState = rememberLazyListState()
 
         fun setMemberCount(count: Int) {
@@ -116,17 +115,22 @@ object AppGroupSheet {
             }
         }
 
-        fun toggle(app: App) {
-            if (selection.remove(app.key)) return
-            if (selection.size < memberCount) selection.add(app.key)
+        // Kept across recompositions so that toggling a selection does not have to recompose
+        // every row of the list just to hand it a new click listener.
+        val toggle: (App) -> Unit = remember {
+            { app ->
+                if (!selection.remove(app) && selection.size < memberCount) {
+                    selection.add(app)
+                }
+            }
         }
 
         // The sheet slides up by the keyboard height while the group is being named, so
         // everything below the name field steps aside to keep the rest of it on screen.
         val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
         val forceResizableEnabled = remember { FreeformSupport.isForceResizableEnabled(context) }
-        val selectedApps = selection.mapNotNull { key -> apps.find { it.key == key } }
-        val needsForceResizable = !forceResizableEnabled && selectedApps.any { it.isNonResizeable }
+        val selectionComplete = selection.size == memberCount
+        val needsForceResizable = !forceResizableEnabled && selection.any { it.isNonResizeable }
 
         ModalBottomSheetContent(
             // The sheet already makes room for the keyboard; without consuming the inset the safe
@@ -140,8 +144,8 @@ object AppGroupSheet {
                 }
                 Spacer(Modifier.width(8.dp))
                 Button(
-                    enabled = selectedApps.size == memberCount,
-                    onClick = { onCreate(selectedApps, name) },
+                    enabled = selectionComplete,
+                    onClick = { onCreate(selection.toList(), name) },
                 ) {
                     Text(stringResource(R.string.app_group_create))
                 }
@@ -207,13 +211,19 @@ object AppGroupSheet {
                             items(PLACEHOLDER_COUNT) { AppItemPlaceholder() }
                         } else {
                             items(apps, key = { it.key.toString() }) { app ->
+                                val selected = app in selection
+                                // Once the group is full the remaining apps cannot be added, so
+                                // they are shown as unavailable rather than silently ignoring taps.
+                                val selectable = selected || !selectionComplete
                                 AppItem(
                                     app = app,
-                                    onClick = ::toggle,
+                                    onClick = toggle,
+                                    enabled = selectable,
                                     endWidget = {
                                         Checkbox(
-                                            checked = app.key in selection,
+                                            checked = selected,
                                             onCheckedChange = null,
+                                            enabled = selectable,
                                         )
                                     },
                                 )

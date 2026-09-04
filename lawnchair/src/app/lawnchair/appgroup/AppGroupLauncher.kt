@@ -45,8 +45,8 @@ import com.android.launcher3.util.Executors.UI_HELPER_EXECUTOR
  * Opens the members of an app group side by side as tiled windows.
  *
  * Split screen is driven by the system UI and is out of reach for a launcher that is not part of
- * the system image, so the windows are tiled by hand instead: every member is launched into
- * multi-window with the bounds of its own slice of the screen.
+ * the system image, so the windows are tiled by hand instead: every member is launched with the
+ * bounds of its own slice of the screen, in the windowing mode its device can be touched in.
  */
 object AppGroupLauncher {
 
@@ -115,30 +115,54 @@ object AppGroupLauncher {
     private const val KEY_LAUNCH_WINDOWING_MODE = "android.activity.windowingMode"
 
     /**
+     * The device family whose ROM does not cut a multi-window window's touchable region down to
+     * its own task, matched against both [Build.DEVICE] and [Build.MODEL] because the two do not
+     * agree: the M10P measured here reports `M10` as its device, `M10 for arm64` as its model and
+     * `M10P` as its product. Matching a prefix rather than the whole string keeps the M10 and the
+     * M10P on one rule, and a device wrongly counted in only loses the caption bar to the members,
+     * so the loose end of the match is the safe one.
+     */
+    private const val UNCLIPPED_MULTI_WINDOW_TOUCH_DEVICE = "M10"
+
+    /**
      * The windowing mode the members are launched in.
      *
-     * Freeform is the obvious choice and the wrong one. WindowManager reads freeform launch bounds
-     * as a proposal: TaskLaunchParamsModifier scans every freeform task already on the display and,
-     * as soon as a corner of the new window lands within four pixels of one of theirs, it slides
-     * the window away by a sixteenth of the display per step until the overlap is gone. A group
-     * opened while another group's windows are still around therefore has every one of its members
-     * pushed off its tile, and reopening it does not put them back, because launch bounds are only
-     * read when the task is created. Measured on a C9D at 1920x1080: 120px sideways, 67px down.
+     * Multi-window is what the tiles are meant to be. It takes the launch bounds as given and it
+     * draws no caption bar over the member, and TaskLaunchParamsModifier leaves it alone: freeform
+     * launch bounds are read as a proposal instead, and the modifier scans every freeform task
+     * already on the display and slides a new window away by a sixteenth of the display per step
+     * as soon as one of its corners lands within four pixels of one of theirs. It scans tasks
+     * rather than windows, so under freeform a group left in recents goes on pushing later groups
+     * off their tiles long after its own windows are gone from the screen. Measured on a C9D at
+     * 1920x1080, opening a second group of three over the tasks of the first: every member 120px
+     * sideways and the middle one 67px down as well.
      *
-     * Multi-window takes the bounds as given. The same modifier leaves them alone for every mode
-     * but freeform, and multi-window tasks are not counted as conflicts by the freeform scan
-     * either. The windows are laid out, drawn, focused and dismissed exactly as the freeform ones
-     * were, and on ROMs that draw a caption bar over a freeform window, such as the rk3576 one,
-     * the members keep the whole tile to themselves instead.
+     * The M10 is the exception and has to have freeform. A window that fills less than the display
+     * is modal: it is meant to take the touches that land outside it as well, so WindowManager has
+     * to cut its touchable region down to the bounds of its own task. That ROM only does it for
+     * freeform. Its multi-window windows keep the region they are handed at first, the whole
+     * display, so the member that opened last sits on top of the group and swallows every touch on
+     * the screen: the other tiles take no taps, no scrolls and never take focus, while the tiles
+     * themselves are laid out and drawn exactly right. Measured with `dumpsys input` on an M10P at
+     * 1280x800, where all three members reported `touchableRegion=[-7999,-12799][8000,12800]`
+     * against frames a third of that wide; the same three opened in freeform on the same device
+     * were each cut to their own frame, and focus followed the taps.
      *
-     * The one thing the members see differently is `smallestScreenWidthDp`. WindowConfiguration
-     * counts freeform and picture-in-picture as floating and takes the value from the window, but
-     * multi-window is not floating, so it comes from the display: 815dp rather than the 483dp of
-     * the tile on an rk3576. A member whose resources are cut at `sw600dp` therefore picks its
-     * tablet layout inside a phone-sized window. None of the POS apps in use here lay themselves
-     * out differently over it, and it is the price of windows that stay where they are put.
+     * That is also how to settle a device this has not been run on: open a group, and in
+     * `dumpsys input` read each member's `touchableRegion` against its `frame`. A region wider
+     * than the frame means the ROM belongs on the freeform side. There is no API that answers it,
+     * which is why the question is asked of the device name.
      */
-    private const val LAUNCH_WINDOWING_MODE = WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW
+    private val launchWindowingMode: Int
+        get() = if (isUnclippedMultiWindowTouchDevice) {
+            WindowConfiguration.WINDOWING_MODE_FREEFORM
+        } else {
+            WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW
+        }
+
+    private val isUnclippedMultiWindowTouchDevice: Boolean
+        get() = Build.DEVICE.startsWith(UNCLIPPED_MULTI_WINDOW_TOUCH_DEVICE) ||
+            Build.MODEL.startsWith(UNCLIPPED_MULTI_WINDOW_TOUCH_DEVICE)
 
     /**
      * Opens the group carried by [intent] from the launcher it was tapped in, which is the one
@@ -289,7 +313,7 @@ object AppGroupLauncher {
         val options = ActivityOptions.makeBasic()
             .setLaunchBounds(bounds)
             .toBundle()
-            .apply { putInt(KEY_LAUNCH_WINDOWING_MODE, LAUNCH_WINDOWING_MODE) }
+            .apply { putInt(KEY_LAUNCH_WINDOWING_MODE, launchWindowingMode) }
         try {
             if (member.user == Process.myUserHandle()) {
                 context.startActivity(AppInfo.makeLaunchIntent(member.componentName), options)

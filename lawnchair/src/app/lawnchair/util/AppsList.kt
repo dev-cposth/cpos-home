@@ -23,6 +23,7 @@ import android.graphics.Bitmap
 import android.os.Handler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,9 +63,13 @@ fun appsState(
     return appsState
 }
 
+/** Built off the main thread, so every field is resolved up front and never changes afterwards. */
+@Immutable
 class App(context: Context, private val info: LauncherActivityInfo) {
 
-    val label get() = info.label.toString()
+    // Reading the label goes through the package manager and its resources, which is far too
+    // expensive to repeat on every composition of a list row.
+    val label: String
     val icon: Bitmap
     val key = ComponentKey(info.componentName, info.user)
 
@@ -74,6 +79,7 @@ class App(context: Context, private val info: LauncherActivityInfo) {
     init {
         val appInfo = AppInfo(context, info, info.user)
         LauncherAppState.getInstance(context).iconCache.getTitleAndIcon(appInfo, false)
+        label = info.label.toString()
         icon = appInfo.bitmap.icon
         isNonResizeable = appInfo.isNonResizeable
     }

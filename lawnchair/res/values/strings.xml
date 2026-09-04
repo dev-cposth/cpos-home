@@ -938,8 +938,8 @@
     <!-- Message shown when all home screen views are removed -->
     <string name="home_screen_all_views_removed_msg">Home screen cleared</string>
 
-    <!-- App groups: 2 or 3 apps opened next to each other as freeform windows -->
-    <string name="app_group">App group</string>
+    <!-- App groups: 2 or 3 apps opened next to each other as tiled windows -->
+    <string name="app_group">App group (Beta)</string>
     <string name="app_group_description">Pick the apps that should open next to each other.</string>
     <string name="app_group_member_count"><xliff:g id="count" example="2">%1$d</xliff:g> apps</string>
     <string name="app_group_selected_count">Selected <xliff:g id="selected" example="1">%1$d</xliff:g> of <xliff:g id="total" example="2">%2$d</xliff:g></string>

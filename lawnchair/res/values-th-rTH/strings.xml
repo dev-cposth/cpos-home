@@ -708,7 +708,7 @@
     <string name="home_screen_all_views_removed_msg">หน้าจอหลักถูกล้างแล้ว</string>
 
     <!-- App groups: 2 or 3 apps opened next to each other as freeform windows -->
-    <string name="app_group">กลุ่มแอป</string>
+    <string name="app_group">กลุ่มแอป (Beta)</string>
     <string name="app_group_description">เลือกแอปที่ต้องการให้เปิดขึ้นมาพร้อมกันแบบแบ่งจอ</string>
     <string name="app_group_member_count"><xliff:g id="count" example="2">%1$d</xliff:g> แอป</string>
     <string name="app_group_selected_count">เลือกแล้ว <xliff:g id="selected" example="1">%1$d</xliff:g> จาก <xliff:g id="total" example="2">%2$d</xliff:g></string>
