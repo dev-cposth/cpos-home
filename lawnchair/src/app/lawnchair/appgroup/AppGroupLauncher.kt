@@ -36,6 +36,7 @@ import androidx.annotation.RequiresApi
 import app.lawnchair.util.requireSystemService
 import com.android.launcher3.Launcher
 import com.android.launcher3.R
+import com.android.launcher3.Utilities
 import com.android.launcher3.model.data.AppInfo
 import com.android.launcher3.util.ComponentKey
 import com.android.launcher3.util.Executors.MAIN_EXECUTOR
@@ -152,9 +153,14 @@ object AppGroupLauncher {
      * `dumpsys input` read each member's `touchableRegion` against its `frame`. A region wider
      * than the frame means the ROM belongs on the freeform side. There is no API that answers it,
      * which is why the question is asked of the device name.
+     *
+     * Below T freeform is the only mode there is. The multi-window mode was added in S, and no
+     * shell before T shows a task in it, so a device that got this far without it is one that
+     * declares the freeform feature: see [FreeformSupport.isSupportedOnDevice], which turns the
+     * group away where neither mode would be shown.
      */
     private val launchWindowingMode: Int
-        get() = if (isUnclippedMultiWindowTouchDevice) {
+        get() = if (isUnclippedMultiWindowTouchDevice || !Utilities.ATLEAST_T) {
             WindowConfiguration.WINDOWING_MODE_FREEFORM
         } else {
             WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW
@@ -185,7 +191,14 @@ object AppGroupLauncher {
             Toast.makeText(context, R.string.app_group_not_available, Toast.LENGTH_SHORT).show()
             return
         }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !FreeformSupport.isFreeformEnabled(context)) {
+        // A group already on the home screen outlives the device check the option list is hidden
+        // by, so it is asked again here rather than leaving the placeholders on a screen no window
+        // will ever reach.
+        if (!FreeformSupport.isSupportedOnDevice(context)) {
+            Toast.makeText(context, R.string.app_group_unsupported_device, Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!FreeformSupport.isFreeformEnabled(context)) {
             Toast.makeText(context, R.string.app_group_freeform_disabled, Toast.LENGTH_LONG).show()
             return
         }

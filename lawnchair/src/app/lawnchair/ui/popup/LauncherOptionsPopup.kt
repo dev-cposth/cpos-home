@@ -134,7 +134,7 @@ object LauncherOptionsPopup {
                 }
             }
             .filter {
-                it.identifier != "app_group" || FreeformSupport.isSupportedOnDevice
+                it.identifier != "app_group" || FreeformSupport.isSupportedOnDevice(launcher)
             }
             .mapNotNull { optionsList[it.identifier] }
             .forEach { options.add(it) }

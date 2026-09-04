@@ -718,5 +718,6 @@
     <string name="app_group_restart_required">ปรับการตั้งค่าระบบให้แล้ว ต้องรีสตาร์ทเครื่องก่อนถึงจะใช้กลุ่มแอปนี้ได้</string>
     <string name="app_group_setup_required">กลุ่มแอปต้องเปิด freeform windows และ force resizable activities ใน developer options ก่อน</string>
     <string name="app_group_freeform_disabled">freeform windows ถูกปิดอยู่ จึงเปิดกลุ่มแอปนี้ไม่ได้</string>
+    <string name="app_group_unsupported_device">เครื่องนี้แสดงแอปพร้อมกันหลายหน้าต่างไม่ได้ จึงใช้กลุ่มแอปไม่ได้</string>
     <string name="app_group_not_available">กลุ่มแอปนี้ใช้งานไม่ได้แล้ว</string>
 </resources>

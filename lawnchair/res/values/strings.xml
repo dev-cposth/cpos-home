@@ -949,5 +949,6 @@
     <string name="app_group_restart_required">System settings updated. Restart the device before using this app group.</string>
     <string name="app_group_setup_required">App groups need freeform windows and force resizable activities turned on in developer options.</string>
     <string name="app_group_freeform_disabled">Freeform windows are turned off, so this app group cannot open.</string>
+    <string name="app_group_unsupported_device">This device cannot show apps side by side, so app groups are not available on it.</string>
     <string name="app_group_not_available">This app group is no longer available</string>
 </resources>
