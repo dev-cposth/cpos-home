@@ -38,9 +38,26 @@ object LauncherOptionsPopup {
             defaultItem.identifier !in currentOptions.map { it.identifier }
         }
 
-        prefs2.launcherPopupOrder.setBlocking(
-            (missingItems + currentOptions).toOptionOrderString(),
-        )
+        val merged = currentOptions.toMutableList()
+        missingItems.forEach { merged.add(insertionPointFor(it.identifier, merged), it) }
+
+        prefs2.launcherPopupOrder.setBlocking(merged.toOptionOrderString())
+    }
+
+    /**
+     * Where an option the stored order has never seen belongs: straight after the last option
+     * that comes before it in [DEFAULT_ORDER] and is already in the stored order.
+     *
+     * Missing options used to go to the front of the menu, which put whatever was added last
+     * above everything the user had arranged, on every device that upgraded rather than only on
+     * the fresh installs [DEFAULT_ORDER] speaks for.
+     */
+    private fun insertionPointFor(identifier: String, order: List<LauncherOptionPopupItem>): Int {
+        val comesBefore = DEFAULT_ORDER
+            .takeWhile { it.identifier != identifier }
+            .map { it.identifier }
+            .toSet()
+        return order.indexOfLast { it.identifier in comesBefore } + 1
     }
 
     /**
