@@ -951,4 +951,8 @@
     <string name="app_group_freeform_disabled">Freeform windows are turned off, so this app group cannot open.</string>
     <string name="app_group_unsupported_device">This device cannot show apps side by side, so app groups are not available on it.</string>
     <string name="app_group_not_available">This app group is no longer available</string>
+
+    <!-- Clears the stuck overview command queue of the launcher that holds the Recents screen -->
+    <string name="recents_repair">Reset Recents Button</string>
+    <string name="recents_repair_done">Recents button reset</string>
 </resources>

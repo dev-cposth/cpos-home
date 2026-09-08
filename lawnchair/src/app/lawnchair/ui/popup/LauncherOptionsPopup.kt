@@ -5,6 +5,7 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import app.lawnchair.appgroup.FreeformSupport
 import app.lawnchair.preferences2.PreferenceManager2.Companion.getInstance
+import app.lawnchair.recents.RecentsRepair
 import com.android.launcher3.Launcher
 import com.android.launcher3.R
 import com.android.launcher3.Utilities
@@ -21,6 +22,7 @@ object LauncherOptionsPopup {
         LauncherOptionPopupItem("wallpaper", true),
         LauncherOptionPopupItem("widgets", true),
         LauncherOptionPopupItem("app_group", true),
+        LauncherOptionPopupItem("fix_recents", true),
         LauncherOptionPopupItem("home_settings", true),
         LauncherOptionPopupItem("sys_settings", false),
     )
@@ -72,6 +74,7 @@ object LauncherOptionsPopup {
         onStartWidgetsMenu: (View) -> Boolean,
         onStartHomeSettings: (View) -> Boolean,
         onCreateAppGroup: (View) -> Boolean,
+        onRepairRecents: (View) -> Boolean,
     ): ArrayList<OptionItem> {
         val prefs2 = getInstance(launcher!!)
         val lockHomeScreen = prefs2.lockHomeScreen.firstBlocking()
@@ -133,6 +136,13 @@ object LauncherOptionsPopup {
                 LauncherEvent.IGNORE,
                 onCreateAppGroup,
             ),
+            "fix_recents" to OptionItem(
+                launcher,
+                R.string.recents_repair,
+                R.drawable.ic_recent,
+                LauncherEvent.IGNORE,
+                onRepairRecents,
+            ),
         )
 
         val options = ArrayList<OptionItem>()
@@ -152,6 +162,10 @@ object LauncherOptionsPopup {
             }
             .filter {
                 it.identifier != "app_group" || FreeformSupport.isSupportedOnDevice(launcher)
+            }
+            // Nothing to repair where no other launcher holds the Recents screen.
+            .filter {
+                it.identifier != "fix_recents" || RecentsRepair.findRepairTarget(launcher) != null
             }
             .mapNotNull { optionsList[it.identifier] }
             .forEach { options.add(it) }
@@ -200,6 +214,11 @@ object LauncherOptionsPopup {
             "app_group" -> LauncherOptionMetadata(
                 label = R.string.app_group,
                 icon = R.drawable.ic_app_group,
+            )
+
+            "fix_recents" -> LauncherOptionMetadata(
+                label = R.string.recents_repair,
+                icon = R.drawable.ic_recent,
             )
 
             else -> throw IllegalArgumentException("invalid popup option")

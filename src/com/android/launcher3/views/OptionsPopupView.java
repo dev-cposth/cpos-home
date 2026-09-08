@@ -56,6 +56,7 @@ import java.util.List;
 
 import app.lawnchair.appgroup.AppGroupSheet;
 import app.lawnchair.preferences2.PreferenceManager2;
+import app.lawnchair.recents.RecentsRepair;
 import app.lawnchair.ui.popup.LauncherOptionsPopup;
 
 /**
@@ -206,8 +207,17 @@ public class OptionsPopupView<T extends Context & ActivityContext> extends Arrow
             OptionsPopupView::startWallpaperPicker,
             OptionsPopupView::onWidgetsClicked,
             OptionsPopupView::startSettings,
-            OptionsPopupView::createAppGroup
+            OptionsPopupView::createAppGroup,
+            OptionsPopupView::repairRecents
         );
+    }
+
+    private static boolean repairRecents(View view) {
+        Launcher launcher = Launcher.getLauncher(view.getContext());
+        if (RecentsRepair.INSTANCE.repair(launcher)) {
+            Toast.makeText(launcher, R.string.recents_repair_done, Toast.LENGTH_SHORT).show();
+        }
+        return true;
     }
 
     private static boolean createAppGroup(View view) {
