@@ -631,7 +631,7 @@ public class PortraitPagedViewHandler extends DefaultPagedViewHandler implements
     @Override
     public void setTaskIconParams(FrameLayout.LayoutParams iconParams, int taskIconMargin,
             int taskIconHeight, int thumbnailTopMargin, boolean isRtl) {
-        iconParams.gravity = TOP | CENTER_HORIZONTAL;
+        iconParams.gravity = TOP | START;
         // Reset margins, since they may have been set on rotation
         iconParams.leftMargin = iconParams.rightMargin = 0;
         iconParams.topMargin = iconParams.bottomMargin = 0;

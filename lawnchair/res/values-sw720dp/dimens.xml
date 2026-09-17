@@ -16,7 +16,7 @@
     <dimen name="min_page_snap_velocity">3400dp</dimen>
     <dimen name="overview_grid_row_spacing">36dp</dimen>
     <dimen name="overview_page_spacing">44dp</dimen>
-    <dimen name="overview_task_margin">16dp</dimen>
+    <dimen name="overview_task_margin">4dp</dimen>
     <dimen name="spring_loaded_hotseat_top_margin">108dp</dimen>
     <dimen name="taskbar_nav_threshold_mult">3</dimen>
     <dimen name="widget_cell_horizontal_padding">16dp</dimen>
