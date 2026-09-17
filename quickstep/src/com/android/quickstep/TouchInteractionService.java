@@ -28,6 +28,7 @@ import static com.android.launcher3.Flags.enableHandleDelayedGestureCallbacks;
 import static com.android.launcher3.Flags.useActivityOverlay;
 import static com.android.launcher3.Launcher.INTENT_ACTION_ALL_APPS_TOGGLE;
 import static com.android.launcher3.LauncherPrefs.backedUpItem;
+import static com.android.launcher3.MotionEventsUtils.isTrackpadFourFingerSwipe;
 import static com.android.launcher3.MotionEventsUtils.isTrackpadMotionEvent;
 import static com.android.launcher3.MotionEventsUtils.isTrackpadMultiFingerSwipe;
 import static com.android.launcher3.config.FeatureFlags.ENABLE_TRACKPAD_GESTURE;
@@ -124,8 +125,8 @@ import com.android.quickstep.util.ActiveGestureLog;
 import com.android.quickstep.util.ActiveGestureLog.CompoundString;
 import com.android.quickstep.util.AssistStateManager;
 import com.android.quickstep.util.AssistUtils;
-import com.android.quickstep.views.RecentsViewContainer;
 import com.android.quickstep.util.LegacyShellTransitions;
+import com.android.quickstep.views.RecentsViewContainer;
 import com.android.systemui.shared.recents.IOverviewProxy;
 import com.android.systemui.shared.recents.ISystemUiProxy;
 import com.android.systemui.shared.system.ActivityManagerWrapper;
@@ -1380,9 +1381,14 @@ public class TouchInteractionService extends Service {
                         : isInLiveTileMode
                         ? "device is in live mode"
                         : "all overview focus conditions failed"));
+        // Recents opened from an app has no focus while its transition runs, and without focus any
+        // swipe goes home. A 4-finger trackpad swipe goes to Recents instead, which handles it
+        // (RecentsTrackpadSwipeTouchController)
+        boolean isTrackpadSwipeForRecents = isTrackpadFourFingerSwipe(event);
         if (hasWindowFocus
                 || isPreviousGestureAnimatingToLauncher
-                || isInLiveTileMode) {
+                || isInLiveTileMode
+                || isTrackpadSwipeForRecents) {
             reasonString.append(SUBSTRING_PREFIX)
                     .append("overview should have focus, using OverviewInputConsumer");
             return new OverviewInputConsumer(gestureState, container, mInputMonitorCompat,

@@ -142,6 +142,7 @@ import com.android.launcher3.uioverrides.touchcontrollers.NoButtonNavbarToOvervi
 import com.android.launcher3.uioverrides.touchcontrollers.NoButtonQuickSwitchTouchController;
 import com.android.launcher3.uioverrides.touchcontrollers.PortraitStatesTouchController;
 import com.android.launcher3.uioverrides.touchcontrollers.QuickSwitchTouchController;
+import com.android.launcher3.uioverrides.touchcontrollers.RecentsTrackpadSwipeTouchController;
 import com.android.launcher3.uioverrides.touchcontrollers.StatusBarTouchController;
 import com.android.launcher3.uioverrides.touchcontrollers.TaskViewTouchController;
 import com.android.launcher3.uioverrides.touchcontrollers.TransposedQuickSwitchTouchController;
@@ -624,6 +625,7 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer 
                 list.add(new PortraitStatesTouchController(this));
                 break;
             case THREE_BUTTONS:
+                list.add(new RecentsTrackpadSwipeTouchController(this));
                 list.add(new NoButtonQuickSwitchTouchController(this));
                 list.add(new NavBarToHomeTouchController(this, splitAnimator));
                 list.add(new NoButtonNavbarToOverviewTouchController(this, splitAnimator));
