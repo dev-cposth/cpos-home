@@ -141,6 +141,11 @@ public class RecentsModel implements RecentTasksDataSource, IconChangeListener,
         return mThumbnailCache;
     }
 
+    /** Keeps this order of tasks, most recent first, for a while after a quick switch */
+    public void holdTaskOrderAfterQuickSwitch(int[] taskIds) {
+        mTaskList.holdOrderAfterQuickSwitch(taskIds);
+    }
+
     /**
      * Fetches the list of recent tasks. Tasks are ordered by recency, with the latest active tasks
      * at the end of the list.

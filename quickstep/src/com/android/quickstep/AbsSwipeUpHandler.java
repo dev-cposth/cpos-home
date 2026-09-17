@@ -1154,6 +1154,20 @@ public abstract class AbsSwipeUpHandler<T extends RecentsViewContainer,
         }
     }
 
+    /** Keeps the order of tasks this quick switch moved through, so a swipe soon after carries on */
+    private void holdRecentTaskOrder() {
+        if (mRecentsView == null) {
+            return;
+        }
+        // Task views are laid out most recent first
+        int count = mRecentsView.getTaskViewCount();
+        int[] taskIds = new int[count];
+        for (int i = 0; i < count; i++) {
+            taskIds[i] = mRecentsView.getTaskViewAt(i).getFirstTask().key.id;
+        }
+        RecentsModel.INSTANCE.get(mContext).holdTaskOrderAfterQuickSwitch(taskIds);
+    }
+
     private void onSettledOnEndTarget() {
         // Fast-finish the attaching animation if it's still running.
         maybeUpdateRecentsAttachedState(false);
@@ -1185,6 +1199,7 @@ public abstract class AbsSwipeUpHandler<T extends RecentsViewContainer,
                         | STATE_SCREENSHOT_VIEW_SHOWN);
                 break;
             case NEW_TASK:
+                holdRecentTaskOrder();
                 mStateCallback.setState(STATE_START_NEW_TASK | STATE_CAPTURE_SCREENSHOT);
                 break;
             case LAST_TASK:

@@ -28,9 +28,11 @@ import android.app.KeyguardManager;
 import android.app.TaskInfo;
 import android.content.ComponentName;
 import android.content.pm.ParceledListSlice;
+import android.os.Handler;
 import android.os.Process;
 import android.os.RemoteException;
 import android.util.SparseBooleanArray;
+import android.util.SparseIntArray;
 
 import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
@@ -49,6 +51,7 @@ import com.android.wm.shell.util.GroupedRecentTaskInfo;
 import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -65,7 +68,14 @@ public class RecentTasksList {
     private static final TaskLoadResult INVALID_RESULT = new TaskLoadResult(-1, false, 0);
 
     private final KeyguardManager mKeyguardManager;
+    /** How long the order of recent tasks holds after a quick switch, as long as the system's own freeze */
+    private static final long QUICK_SWITCH_ORDER_HOLD_MS = 5000;
+
     private final LooperExecutor mMainThreadExecutor;
+    /** Task ids, most recent first, in the order a quick switch moved through; null when no order is held */
+    @Nullable
+    private volatile int[] mHeldOrder;
+    private final Runnable mReleaseHeldOrder = this::releaseHeldOrder;
     private final SystemUiProxy mSysUiProxy;
 
     // The list change id, increments as the task list changes in the system
@@ -250,6 +260,37 @@ public class RecentTasksList {
         invalidateLoadedTasks();
     }
 
+    /**
+     * Keeps this order of tasks, most recent first, for a while after a quick switch, so a swipe soon
+     * after carries on through the same tasks. The system freezes the order too, but only until the
+     * screen is touched, and every next swipe starts with a touch. Later quick switches extend the
+     * hold without changing the order.
+     */
+    public void holdOrderAfterQuickSwitch(int[] taskIds) {
+        if (mHeldOrder == null) {
+            mHeldOrder = taskIds;
+            invalidateLoadedTasks();
+        }
+        Handler handler = mMainThreadExecutor.getHandler();
+        handler.removeCallbacks(mReleaseHeldOrder);
+        handler.postDelayed(mReleaseHeldOrder, QUICK_SWITCH_ORDER_HOLD_MS);
+    }
+
+    private void releaseHeldOrder() {
+        mHeldOrder = null;
+        invalidateLoadedTasks();
+    }
+
+    /** Puts tasks, least recent first, in the held order. Tasks newer than the hold stay most recent */
+    private static void applyHeldOrder(ArrayList<GroupTask> tasks, int[] heldOrder) {
+        SparseIntArray recency = new SparseIntArray(heldOrder.length);
+        for (int i = 0; i < heldOrder.length; i++) {
+            recency.put(heldOrder[i], i);
+        }
+        tasks.sort(Comparator.comparingInt(
+                (GroupTask task) -> -recency.get(task.task1.key.id, -1)));
+    }
+
     private synchronized void invalidateLoadedTasks() {
         UI_HELPER_EXECUTOR.execute(() -> mResultsBg = INVALID_RESULT);
         mResultsUi = INVALID_RESULT;
@@ -378,6 +419,10 @@ public class RecentTasksList {
             allTasks.add(new GroupTask(task, null, null));
         }
 
+        int[] heldOrder = mHeldOrder;
+        if (heldOrder != null) {
+            applyHeldOrder(allTasks, heldOrder);
+        }
         return allTasks;
     }
 
