@@ -169,6 +169,8 @@ android {
     }
 
     applicationVariants.configureEach { variant ->
+        // Set per variant because a flavor-level value is null for flavors without an applicationId.
+        variant.resValue("string", "launcher_component", "${variant.applicationId}/app.lawnchair.LawnchairLauncher")
         variant.outputs.configureEach {
             def channel = variant.productFlavors.last().name
             if (variant.buildType.name == "release") {
@@ -298,10 +300,6 @@ android {
             applicationId "app.lawnchair.play"
             dimension "channel"
             isDefault true
-        }
-
-        configureEach {
-            resValue("string", "launcher_component", "${applicationId}/app.lawnchair.LawnchairLauncher")
         }
     }
 
