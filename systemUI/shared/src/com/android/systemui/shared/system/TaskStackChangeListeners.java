@@ -169,7 +169,8 @@ public class TaskStackChangeListeners {
             if (!mRegistered) {
                 // Register mTaskStackListener to IActivityManager only once if needed.
                 try {
-                    if (!LawnchairQuickstepCompat.ATLEAST_V) return;
+                    // Android 14 delivers the callbacks it has; without them the top task is never updated
+                    if (!LawnchairQuickstepCompat.ATLEAST_U) return;
                     ActivityTaskManager.getService().registerTaskStackListener(this);
                     mRegistered = true;
                 } catch (Throwable e) {
@@ -187,7 +188,7 @@ public class TaskStackChangeListeners {
             if (isEmpty && mRegistered) {
                 // Unregister mTaskStackListener once we have no more listeners
                 try {
-                    if (!LawnchairQuickstepCompat.ATLEAST_V) return;
+                    if (!LawnchairQuickstepCompat.ATLEAST_U) return;
                     ActivityTaskManager.getService().unregisterTaskStackListener(this);
                     mRegistered = false;
                 } catch (Throwable e) {
