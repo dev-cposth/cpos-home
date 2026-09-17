@@ -136,6 +136,13 @@ public interface TaskViewIcon {
     default void setText(CharSequence text) {}
 
     /**
+     * Returns the view holding only the app icon, which the task menu is anchored to.
+     */
+    default View getIconAnchorView() {
+        return asView();
+    }
+
+    /**
      * Returns this icon view cast as a View.
      */
     View asView();

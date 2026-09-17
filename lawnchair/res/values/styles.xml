@@ -167,6 +167,15 @@
         <item name="customFontType">@id/font_button</item>
     </style>
 
+    <!-- The app name beside a task icon in Overview, centred on the icon beside it -->
+    <style name="OverviewTaskLabelTextStyle">
+        <item name="android:textSize">@dimen/task_thumbnail_icon_menu_text_size</item>
+        <item name="android:textColor">?attr/materialColorOnSurface</item>
+        <item name="android:letterSpacing">0.025</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="customFontType">@id/font_body_medium</item>
+    </style>
+
     <style name="TextAppearance.Lawnchair" parent="@android:style/TextAppearance.Material">
         <item name="customFontType">@id/font_body</item>
     </style>

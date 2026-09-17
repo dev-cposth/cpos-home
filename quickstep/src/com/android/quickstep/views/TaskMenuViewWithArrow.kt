@@ -102,7 +102,7 @@ class TaskMenuViewWithArrow<T> : ArrowPopup<T> where T : RecentsViewContainer, T
     override fun isOfType(type: Int): Boolean = type and TYPE_TASK_MENU != 0
 
     override fun getTargetObjectLocation(outPos: Rect?) {
-        popupContainer.getDescendantRectRelativeToSelf(taskContainer.iconView.asView(), outPos)
+        popupContainer.getDescendantRectRelativeToSelf(taskContainer.iconView.iconAnchorView, outPos)
     }
 
     override fun onControllerInterceptTouchEvent(ev: MotionEvent?): Boolean {
@@ -261,11 +261,7 @@ class TaskMenuViewWithArrow<T> : ArrowPopup<T> where T : RecentsViewContainer, T
     private fun copyIconToDragLayer(insets: Rect) {
         iconView =
             IconView(context).apply {
-                layoutParams =
-                    FrameLayout.LayoutParams(
-                        taskContainer.iconView.width,
-                        taskContainer.iconView.height
-                    )
+                layoutParams = FrameLayout.LayoutParams(mTempRect.width(), mTempRect.height())
                 x = mTempRect.left.toFloat() - insets.left
                 y = mTempRect.top.toFloat() - insets.top
                 drawable = taskContainer.iconView.drawable

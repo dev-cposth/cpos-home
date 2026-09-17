@@ -729,7 +729,7 @@ constructor(
                 .apply {
                     layoutResource =
                         if (enableOverviewIconMenu()) R.layout.icon_app_chip_view
-                        else R.layout.icon_view
+                        else R.layout.icon_with_label_view
                 }
                 .inflate() as TaskViewIcon
     }
@@ -888,17 +888,14 @@ constructor(
                     recentsModel.iconCache
                         .updateIconInBackground(it.task) { task ->
                             setIcon(it.iconView, task.icon)
-                            if (enableOverviewIconMenu()) {
-                                setText(it.iconView, task.title)
-                            }
+                            // Split tasks place two icons side by side, with no room for a name
+                            setText(it.iconView, if (containsMultipleTasks()) null else task.title)
                             it.digitalWellBeingToast?.initialize(task)
                         }
                         ?.also { request -> pendingIconLoadRequests.add(request) }
                 } else {
                     setIcon(it.iconView, null)
-                    if (enableOverviewIconMenu()) {
-                        setText(it.iconView, null)
-                    }
+                    setText(it.iconView, null)
                 }
             }
         }
