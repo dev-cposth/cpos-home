@@ -412,9 +412,6 @@ public class TouchInteractionService extends Service {
             TouchInteractionService tis = mTis.get();
             if (tis == null) return;
             tis.mTrackpadsConnected.clear();
-            // This method destroys the current input monitor if set up, and only init a new one
-            // in 3-button mode if {@code mTrackpadsConnected} is not empty. So in other words,
-            // it will destroy the input monitor.
             tis.initInputMonitor("tapl testing");
         }
 
@@ -619,8 +616,10 @@ public class TouchInteractionService extends Service {
     private void initInputMonitor(String reason) {
         disposeEventHandlers("Initializing input monitor due to: " + reason);
 
-        if (mDeviceState.isButtonNavMode() && (!ENABLE_TRACKPAD_GESTURE.get()
-                || mTrackpadsConnected.isEmpty())) {
+        // Unlike upstream, 3-button mode keeps the monitor with no trackpad connected, so a system
+        // service that injects trackpad swipes (CPOS System's 3 and 4 finger gestures) still reaches
+        // Quickstep. onInputEvent drops every other event in 3-button mode.
+        if (mDeviceState.isButtonNavMode() && !ENABLE_TRACKPAD_GESTURE.get()) {
             return;
         }
 
