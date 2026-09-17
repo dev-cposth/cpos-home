@@ -19,10 +19,12 @@ package com.android.quickstep.util;
 import static com.android.app.animation.Interpolators.clampToProgress;
 import static com.android.launcher3.util.Executors.MAIN_EXECUTOR;
 
+import android.app.ActivityOptions;
 import android.os.Bundle;
 import android.os.IRemoteCallback;
 import android.view.animation.Interpolator;
 
+import com.android.launcher3.Utilities;
 import com.android.launcher3.util.RunnableList;
 
 /**
@@ -68,6 +70,18 @@ public class AnimUtils {
                 MAIN_EXECUTOR.execute(list::executeAllAndDestroy);
             }
         };
+    }
+
+    /**
+     * Completes the provided list when the launch animation of these options finishes or is aborted.
+     * Android 14 has neither listener, so there the animation runner alone completes the list, as
+     * it did upstream before Android 15.
+     */
+    public static void completeRunnableListOnAnimationEnd(ActivityOptions options, RunnableList list) {
+        if (!Utilities.ATLEAST_V) return;
+        IRemoteCallback endCallback = completeRunnableListCallback(list);
+        options.setOnAnimationAbortListener(endCallback);
+        options.setOnAnimationFinishedListener(endCallback);
     }
 
     /**

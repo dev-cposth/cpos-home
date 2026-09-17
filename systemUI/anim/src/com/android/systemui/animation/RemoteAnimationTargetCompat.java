@@ -16,6 +16,7 @@
 
 package com.android.systemui.animation;
 
+import android.os.Build;
 import android.util.ArrayMap;
 import android.view.RemoteAnimationTarget;
 import android.view.SurfaceControl;
@@ -46,7 +47,7 @@ public class RemoteAnimationTargetCompat {
         TransitionUtil.LeafTaskFilter taskFilter = new TransitionUtil.LeafTaskFilter();
         return wrap(info, t, leashMap, (change) -> {
             // Intra-task activity -> activity transitions should be categorized as apps.
-            if (change.getActivityComponent() != null) return true;
+            if (isActivityChange(change)) return true;
             return taskFilter.test(change);
         });
     }
@@ -63,10 +64,19 @@ public class RemoteAnimationTargetCompat {
             SurfaceControl.Transaction t, ArrayMap<SurfaceControl, SurfaceControl> leashMap) {
         return wrap(info, t, leashMap, (change) -> {
             // Intra-task activity -> activity transitions should be categorized as apps.
-            if (change.getActivityComponent() != null) return false;
+            if (isActivityChange(change)) return false;
             return wallpapers
                     ? TransitionUtil.isWallpaper(change) : TransitionUtil.isNonApp(change);
         });
+    }
+
+    /**
+     * Whether this change is an activity within a task. Android 14 has no activity changes in
+     * transitions, nor the method that reports them.
+     */
+    private static boolean isActivityChange(Change change) {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
+                && change.getActivityComponent() != null;
     }
 
     private static RemoteAnimationTarget[] wrap(TransitionInfo info,
