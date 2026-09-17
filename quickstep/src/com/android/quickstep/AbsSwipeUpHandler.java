@@ -268,6 +268,8 @@ public abstract class AbsSwipeUpHandler<T extends RecentsViewContainer,
                     STATE_LAUNCHER_BIND_TO_SERVICE;
 
     public static final long MAX_SWIPE_DURATION = 350;
+    /** OverviewState's pop-in duration in 3-button navigation, the animation into Recents from home */
+    private static final long ATOMIC_RECENTS_DURATION = 250;
 
     public static final float MIN_PROGRESS_FOR_OVERVIEW = 0.7f;
     private static final float SWIPE_DURATION_MULTIPLIER =
@@ -1375,6 +1377,10 @@ public abstract class AbsSwipeUpHandler<T extends RecentsViewContainer,
                 long baseDuration = Math.round(Math.abs(distanceToTravel / velocityPxPerMs.y));
                 duration = Math.min(MAX_SWIPE_DURATION, 2 * baseDuration);
             }
+        }
+        if (mGestureState.isHandlingAtomicEvent()) {
+            // A Recents button press over an app finishes as quickly as Recents pops in over home
+            duration = Math.min(duration, ATOMIC_RECENTS_DURATION);
         }
         Interpolator interpolator;
         S state = mContainerInterface.stateFromGestureEndTarget(endTarget);
