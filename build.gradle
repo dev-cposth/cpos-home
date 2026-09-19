@@ -509,3 +509,18 @@ gradle.taskGraph.whenReady { graph ->
                 "ไม่พบ keystore.properties ที่รากโปรเจกต์ - รัน cpos-tools/setup-signing.sh ก่อน build release")
     }
 }
+
+// The fleet is handed out from one folder, and this is the flavor that ships on devices.
+// Point the copy somewhere else with -PcposReleaseDir=<path>.
+def cposReleaseDir = findProperty('cposReleaseDir')
+        ?: rootProject.file('../cpos-tools/build/release/apk').path
+
+tasks.register('releaseApk', Copy) {
+    group = 'build'
+    description = 'Builds the release APK and hands it to the fleet release folder.'
+    dependsOn 'assembleLawnWithQuickstepGithubRelease'
+    from(layout.buildDirectory.dir('outputs/apk/lawnWithQuickstepGithub/release')) {
+        include '*.apk'
+    }
+    into cposReleaseDir
+}
