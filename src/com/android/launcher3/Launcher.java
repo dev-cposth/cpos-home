@@ -253,6 +253,7 @@ import com.android.launcher3.util.TraceHelper;
 import com.android.launcher3.views.ActivityContext;
 import com.android.launcher3.views.FloatingIconView;
 import com.android.launcher3.views.FloatingSurfaceView;
+import com.android.launcher3.views.LaunchSplash;
 import com.android.launcher3.views.OptionsPopupView;
 import com.android.launcher3.views.ScrimView;
 import com.android.launcher3.widget.LauncherAppWidgetHostView;
@@ -1103,6 +1104,9 @@ public class Launcher extends StatefulActivity<LauncherState>
     @Override
     protected void onStop() {
         super.onStop();
+        // The app that was opening is in front by now, so the splash drawn for it has done its job
+        LaunchSplash.hide(this);
+
         if (mDeferOverlayCallbacks) {
             checkIfOverlayStillDeferred();
         } else {
@@ -1323,6 +1327,8 @@ public class Launcher extends StatefulActivity<LauncherState>
     protected void onResume() {
         TraceHelper.INSTANCE.beginSection(ON_RESUME_EVT);
         super.onResume();
+        // The home screen is back, so an app that was opening either never came or has been left
+        LaunchSplash.hide(this);
 
         if (mDeferOverlayCallbacks) {
             scheduleDeferredCheck();
@@ -2228,6 +2234,10 @@ public class Launcher extends StatefulActivity<LauncherState>
         }
 
         RunnableList result = super.startActivitySafely(v, intent, item);
+        // These devices show no starting window, so the home screen draws the app's splash itself
+        if (result != null) {
+            LaunchSplash.show(this, v, item, intent);
+        }
         if (result != null && v instanceof BubbleTextView) {
             // This is set to the view that launched the activity that navigated the user
             // away
