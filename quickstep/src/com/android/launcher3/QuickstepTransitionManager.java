@@ -1986,8 +1986,10 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
             final int windowIconSize = ResourceUtils.getDimenByName("starting_surface_icon_size",
                     r, 108);
 
-            cropCenterXStart = windowTargetBounds.centerX();
-            cropCenterYStart = windowTargetBounds.centerY();
+            // The crop is in the window's own coordinates, which only match the screen's for a
+            // window at its origin; a multi-window app elsewhere would otherwise be cropped away
+            cropCenterXStart = windowTargetBounds.width() / 2;
+            cropCenterYStart = windowTargetBounds.height() / 2;
 
             cropWidthStart = windowIconSize;
             cropHeightStart = windowIconSize;
@@ -1995,8 +1997,8 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
             cropWidthEnd = windowTargetBounds.width();
             cropHeightEnd = windowTargetBounds.height();
 
-            cropCenterXEnd = windowTargetBounds.centerX();
-            cropCenterYEnd = windowTargetBounds.centerY();
+            cropCenterXEnd = windowTargetBounds.width() / 2;
+            cropCenterYEnd = windowTargetBounds.height() / 2;
         }
     }
 
