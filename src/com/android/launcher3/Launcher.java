@@ -2236,7 +2236,9 @@ public class Launcher extends StatefulActivity<LauncherState>
         RunnableList result = super.startActivitySafely(v, intent, item);
         // These devices show no starting window, so the home screen draws the app's splash itself
         if (result != null) {
-            LaunchSplash.show(this, v, item, intent);
+            LaunchSplash splash = LaunchSplash.show(this, v, item, intent);
+            // An app opened beside tiled ones leaves home on screen, which is then never stopped
+            if (splash != null) result.add(splash::dismiss);
         }
         if (result != null && v instanceof BubbleTextView) {
             // This is set to the view that launched the activity that navigated the user

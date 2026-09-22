@@ -41,6 +41,9 @@ public class LaunchSplash extends View {
     private static final float ICON_FRACTION = 0.22f;
     /** When an app that never comes to the front gets the home screen back, in milliseconds */
     private static final long GIVE_UP_MS = 8000;
+    /** Set by CPOS System while its tiled apps wait for one to be picked from the home screen */
+    private static final String TILE_PICKING = "sys.cpos.tile.picking";
+    private static final String PICKING = "1";
 
     /** The splash on screen, as only one app opens at a time */
     private static LaunchSplash sShowing;
@@ -59,12 +62,14 @@ public class LaunchSplash extends View {
         this.background = background;
     }
 
-    /** Covers the home screen with the splash of the app this view is opening */
-    public static void show(Launcher launcher, View v, ItemInfo item, Intent intent) {
+    /** Covers the home screen with the splash of the app this view is opening, and answers it, or null for none */
+    public static LaunchSplash show(Launcher launcher, View v, ItemInfo item, Intent intent) {
         hide(launcher);
-        if (v == null || !(item instanceof ItemInfoWithIcon)) return;
+        if (v == null || !(item instanceof ItemInfoWithIcon)) return null;
         ItemInfoWithIcon withIcon = (ItemInfoWithIcon) item;
-        if (withIcon.bitmap == null || withIcon.bitmap.isNullOrLowRes()) return;
+        if (withIcon.bitmap == null || withIcon.bitmap.isNullOrLowRes()) return null;
+        // An app picked into CPOS System's tiling opens in its pane, where the tiling draws its splash
+        if (PICKING.equals(Utilities.getSystemProperty(TILE_PICKING, ""))) return null;
 
         LaunchSplash splash = new LaunchSplash(launcher, icon(launcher, intent, withIcon),
                 background(launcher));
@@ -77,6 +82,13 @@ public class LaunchSplash extends View {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         sShowing = splash;
         splash.grow();
+        return splash;
+    }
+
+    /** Takes this splash down if it is still up, which the end of its app's opening does */
+    public void dismiss() {
+        if (sShowing != this) return;
+        hide((Launcher) getContext());
     }
 
     /** Takes the splash down, which the app coming to the front does */
