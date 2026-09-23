@@ -955,4 +955,7 @@
     <!-- Clears the stuck overview command queue of the launcher that holds the Recents screen -->
     <string name="recents_repair">Reset Recents Button</string>
     <string name="recents_repair_done">Recents button reset</string>
+
+    <!-- Moves an app to the customer-facing screen on the back of the device -->
+    <string name="show_on_rear_display">Show on rear screen</string>
 </resources>

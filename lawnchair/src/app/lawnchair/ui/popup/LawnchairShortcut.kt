@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import app.lawnchair.LawnchairLauncher
 import app.lawnchair.override.CustomizeAppDialog
 import app.lawnchair.preferences2.PreferenceManager2
+import app.lawnchair.reardisplay.RearDisplay
 import app.lawnchair.views.ComposeBottomSheet
 import com.android.launcher3.AbstractFloatingView
 import com.android.launcher3.BaseDraggingActivity
@@ -78,6 +79,32 @@ class LawnchairShortcut {
             if (PackageManagerHelper(activity).isAppSuspended(packageName, itemInfo.user)) return@Factory null
 
             PauseApps(activity, itemInfo, originalView)
+        }
+
+        val SHOW_ON_REAR_DISPLAY =
+            SystemShortcut.Factory { activity: LawnchairLauncher, itemInfo: ItemInfo, originalView: View ->
+                if (itemInfo.itemType != ITEM_TYPE_APPLICATION || itemInfo.targetComponent == null) {
+                    return@Factory null
+                }
+                if (RearDisplay.find(activity) == null) return@Factory null
+                ShowOnRearDisplay(activity, itemInfo, originalView)
+            }
+    }
+
+    class ShowOnRearDisplay(
+        target: LawnchairLauncher,
+        itemInfo: ItemInfo,
+        originalView: View,
+    ) : SystemShortcut<LawnchairLauncher>(
+        R.drawable.ic_rear_display,
+        R.string.show_on_rear_display,
+        target,
+        itemInfo,
+        originalView,
+    ) {
+        override fun onClick(view: View) {
+            AbstractFloatingView.closeAllOpenViews(mTarget)
+            RearDisplay.open(mTarget, mItemInfo)
         }
     }
 
