@@ -85,8 +85,7 @@ object AppGroupLauncher {
     private const val HELD_BACK_DELAY_MS = 3000L
 
     /**
-     * How long a launch is given to start its transition before the next member goes out, and its
-     * card comes down, anyway.
+     * How long a launch is given to start its transition before the next member goes out anyway.
      *
      * Only a backstop for a start that is never reported, such as a launch that finds its app
      * already in front and needs no transition, so it has to outlast every start that is. Measured
@@ -95,6 +94,17 @@ object AppGroupLauncher {
      * was still gathering. Five seconds leaves room for a start twice as slow as the slowest seen.
      */
     private const val TRANSITION_TIMEOUT_MS = 5000L
+
+    /**
+     * How long a card stays once its member's transition has started, if the end of it is never
+     * reported.
+     *
+     * The transition plays the system's opening animation, which brings the window up over its
+     * tile rather than showing it at once, and the card has to stay underneath until that is done
+     * or the wallpaper shows through the window mid-animation. Measured on a C9D, transitions ended
+     * 314ms to 352ms after they started.
+     */
+    private const val OPEN_ANIMATION_TIMEOUT_MS = 1000L
 
     /** The last group opened, which may still have members to launch. */
     private var current: GroupLaunch? = null
@@ -258,23 +268,27 @@ object AppGroupLauncher {
          * at once was seen doing the same, and a second between them never was.
          *
          * So the next member goes out once this launch's transition starts playing, which is the
-         * point it stops taking in launches and the point this member's window stands over its
-         * card. A custom animation's start listener is what reports that, and leaving both
-         * animations empty lets each window appear over its card as soon as it is ready.
+         * point it stops taking in launches, and this member's card comes down once the transition
+         * has finished and the window stands over it. A custom animation's start and finish
+         * listeners are what report the two.
          */
         @RequiresApi(Build.VERSION_CODES.R)
         fun launchInTurn(order: List<Int>) {
             if (cancelled) return
             val index = order.first()
             val rest = order.drop(1)
+            val finished = OnceRunnable { cards?.remove(index) }
             val started = OnceRunnable {
-                cards?.remove(index)
+                MAIN_EXECUTOR.handler.postDelayed(finished, OPEN_ANIMATION_TIMEOUT_MS)
                 if (rest.isEmpty()) return@OnceRunnable
                 val gap = if (isHeldBack(members[rest.first()])) HELD_BACK_DELAY_MS else 0L
                 MAIN_EXECUTOR.handler.postDelayed({ launchInTurn(rest) }, gap)
             }
             MAIN_EXECUTOR.handler.postDelayed(started, TRANSITION_TIMEOUT_MS)
-            if (!launchMember(context, members[index], tiles[index], started)) started.run()
+            if (!launchMember(context, members[index], tiles[index], started, finished)) {
+                started.run()
+                finished.run()
+            }
         }
     }
 
@@ -294,8 +308,14 @@ object AppGroupLauncher {
         member.componentName.packageName in HELD_BACK_PACKAGES
 
     /**
-     * Launches [member] into [bounds] and runs [onTransitionStarted] on the main thread once its
-     * transition starts playing. Returns false when it could not be launched at all.
+     * Launches [member] into [bounds] and runs [onTransitionStarted] and [onTransitionFinished] on
+     * the main thread as its transition starts and finishes playing. Returns false when it could
+     * not be launched at all.
+     *
+     * The empty custom animation carries only the listeners: a task's opening animation stays the
+     * system's own unless the options ask to override it, which these do not. On T alone the compat
+     * layer does override it, with nothing, and never reports the finish, so there the card comes
+     * down [OPEN_ANIMATION_TIMEOUT_MS] after the start under a window that is already in place.
      */
     @RequiresApi(Build.VERSION_CODES.R)
     private fun launchMember(
@@ -303,9 +323,17 @@ object AppGroupLauncher {
         member: ComponentKey,
         bounds: Rect,
         onTransitionStarted: Runnable?,
+        onTransitionFinished: Runnable?,
     ): Boolean {
         val options = LawnchairQuickstepCompat.activityOptionsCompat
-            .makeCustomAnimation(context, 0, 0, MAIN_EXECUTOR.handler, onTransitionStarted, null)
+            .makeCustomAnimation(
+                context,
+                0,
+                0,
+                MAIN_EXECUTOR.handler,
+                onTransitionStarted,
+                onTransitionFinished,
+            )
             .setLaunchBounds(bounds)
             .toBundle()
             .apply { putInt(KEY_LAUNCH_WINDOWING_MODE, launchWindowingMode) }
