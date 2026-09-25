@@ -35,10 +35,10 @@ import kotlin.math.min
 /**
  * Fills the tiles of an app group with a card each, the moment the group is tapped.
  *
- * The cards are drawn in the launcher's own window, which sits directly below the freeform windows
- * the group opens, so each card stays put until the window it stands in for lands on top of it and
- * hides it. That turns several seconds of waiting on cold starts into a layout that is on screen at
- * once and fills in app by app.
+ * The cards are drawn in the launcher's own window, which sits directly below the windows the group
+ * opens, so each card stays put until the window it stands in for lands on top of it, and is taken
+ * down from underneath it then; see [Cards.remove]. That turns several seconds of waiting on cold
+ * starts into a layout that is on screen at once and fills in app by app.
  *
  * Only worth doing from the launcher itself: started from anywhere else there is no window of ours
  * underneath to draw in.
@@ -51,14 +51,6 @@ internal object AppGroupPlaceholders {
     /** Delay between one card leaving the icon and the next, which is what fans the stack out. */
     private const val OPEN_STAGGER_MS = 50L
 
-    /**
-     * How long the cards last while the group stays in front. A card is hidden by the window that
-     * replaces it rather than by being removed, so this is only a backstop against a card that no
-     * window ever covers: leaving the group takes the cards down on the spot, and it has to
-     * outlast a whole group cold starting one member at a time.
-     */
-    private const val LIFETIME_MS = 12000L
-
     /** Largest an icon may be drawn, as a fraction of the shorter side of its tile. */
     private const val MAX_ICON_SCALE = 1 / 3f
 
@@ -69,12 +61,28 @@ internal object AppGroupPlaceholders {
      */
     private const val ICON_DENSITY = DisplayMetrics.DENSITY_XXXHIGH
 
+    /** The cards of one group, in group order. */
+    class Cards internal constructor(
+        private val dragLayer: BaseDragLayer<*>,
+        private val cards: List<View>,
+    ) {
+
+        /** Takes down the card of the member at [index], whose window now stands over it. */
+        fun remove(index: Int) {
+            dragLayer.removeView(cards[index])
+        }
+
+        fun removeAll() {
+            cards.forEach { dragLayer.removeView(it) }
+        }
+    }
+
     fun show(
         launcher: Launcher,
         source: View?,
         members: List<ComponentKey>,
         tiles: List<Rect>,
-    ) {
+    ): Cards {
         val dragLayer = launcher.dragLayer
         val origin = originOf(launcher, source, tiles)
         val cards = members.mapIndexed { index, member ->
@@ -82,10 +90,10 @@ internal object AppGroupPlaceholders {
             val card = createCard(launcher, member, tile)
             dragLayer.addView(card, layoutParamsFor(tile))
             animateOpen(card, tile, origin, index)
-            card.postDelayed({ dragLayer.removeView(card) }, LIFETIME_MS)
             card
         }
         removeOnReturnToLauncher(dragLayer, cards)
+        return Cards(dragLayer, cards)
     }
 
     /**
@@ -93,8 +101,7 @@ internal object AppGroupPlaceholders {
      *
      * A card only passes for the window it stands in for while that window is what the user is
      * looking at. Leaving a group early, before the windows are up, puts the home screen back on
-     * top of them, and a card left behind would sit there as a blank square over the wallpaper
-     * until its own time ran out.
+     * top of them, and a card left behind would sit there as a blank square over the wallpaper.
      *
      * Window focus is the signal rather than the launcher's lifecycle, because freeform windows
      * leave the launcher visible behind them and it is not always stopped while a group is in use.

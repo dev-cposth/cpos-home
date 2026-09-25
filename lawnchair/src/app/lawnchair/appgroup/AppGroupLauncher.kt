@@ -18,8 +18,6 @@ package app.lawnchair.appgroup
 
 import android.app.ActivityOptions
 import android.app.WindowConfiguration
-import android.app.usage.UsageEvents
-import android.app.usage.UsageStatsManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -33,6 +31,7 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.annotation.RequiresApi
+import app.lawnchair.compat.LawnchairQuickstepCompat
 import app.lawnchair.util.requireSystemService
 import com.android.launcher3.Launcher
 import com.android.launcher3.R
@@ -40,7 +39,6 @@ import com.android.launcher3.Utilities
 import com.android.launcher3.model.data.AppInfo
 import com.android.launcher3.util.ComponentKey
 import com.android.launcher3.util.Executors.MAIN_EXECUTOR
-import com.android.launcher3.util.Executors.UI_HELPER_EXECUTOR
 
 /**
  * Opens the members of an app group side by side as tiled windows.
@@ -54,58 +52,52 @@ object AppGroupLauncher {
     private const val TAG = "AppGroupLauncher"
 
     /**
-     * How long a member is given to come up before the next one is launched anyway.
+     * Apps that are launched only once the rest of their group has had a head start.
      *
-     * Two members cold starting at the same time leave Wongnai Merchant stuck on its splash screen,
-     * and once it is there nothing puts it right: not resizing its task, not moving it to another
-     * windowing mode, not opening the group again, only killing the app. Started on its own it
-     * comes up every time, in a window of any size, so this is a race inside the app's own start-up
-     * rather than a window we size wrong, and there is nothing a launcher can do about it but keep
-     * the cold starts off each other.
+     * Wongnai Merchant cold starting alongside other apps can stick on its splash screen, and once
+     * it is there nothing puts it right: not resizing its task, not moving it to another windowing
+     * mode, not opening the group again, only killing the app. What it leaves in the log is
+     * `FabricUIManagerBinding::reportMount: Surface with id -1 is not found`: the app is React
+     * Native, its view tree is built and correctly laid out in the tile, and its renderer has
+     * nowhere to mount it. That is the app's own runtime and out of reach from here, so all a
+     * launcher can do is keep the other starts off it.
      *
-     * Measured on a C9D, cold launching all three POS apps at once: every attempt stalled, while
-     * a group where only one member had to cold start came up clean every time. So the members are
-     * launched one after the other rather than all at once, and this is only the point at which a
-     * member that never reports back stops holding up the rest. What counts as far enough apart is
-     * [LAUNCH_GAP_MS].
-     *
-     * Waiting also pays for itself on the window side. WindowManager collects launches that
-     * arrive together into one transition and keeps every window in it hidden until the slowest
-     * member has drawn, so a group opened in one pass appears all at once, as late as its slowest
-     * cold start. Spread out, each window shows as soon as its own app is ready.
+     * Only these apps wait, so a group without one of them opens straight away, each member going
+     * out as soon as the one before it is through WindowManager; see [launchInTurn].
      */
-    private const val LAUNCH_TIMEOUT_MS = 2000L
-
-    /** How often the usage events are read while waiting for a member to come up. */
-    private const val READY_POLL_MS = 50L
+    private val HELD_BACK_PACKAGES = setOf("com.wongnai.rms")
 
     /**
-     * The least time between one member going out and the next.
+     * How long a member in [HELD_BACK_PACKAGES] waits after the member before it has gone out.
      *
-     * A resumed activity is not an app that has come up: the usage events report the resume a
-     * couple of hundred milliseconds into a start, while the app is still building itself. Handing
-     * over on that alone puts the next start straight on top of this one, and launches that arrive
-     * together are collected into one transition, which keeps every window in it hidden until the
-     * slowest has drawn. Spread out, each window shows as soon as its own app is ready, and that is
-     * what the gap is for.
+     * Spacing helps but has to be generous, and even then it only makes the stall rarer. Measured
+     * on a C9D cold launching three POS apps: 400ms apart stalled every time, 700ms once in 4, a
+     * second 3 times in 16, and two seconds not once in 20. On an rk3576, three seconds apart came
+     * up clean.
      *
-     * It is not what stops Wongnai Merchant sticking on its splash screen, which is what it was
-     * first put here for. Spacing the members did seem to settle that, but caught in the act on an
-     * rk3576 they had gone out a clean second apart and it stalled anyway. What it leaves in the
-     * log is `FabricUIManagerBinding::reportMount: Surface with id -1 is not found`: the app is
-     * React Native, its view tree is built and correctly laid out in the tile, and its renderer
-     * has nowhere to mount it. Both stalls caught in the act were in a process that had lived
-     * through several rebuilds of the activity, and only killing the app put either right. It is
-     * the app's own runtime, out of reach from here.
-     *
-     * Counted from the member's own launch rather than from its resume, so a slow one does not pay
-     * for the same wait twice. Every member pays it, because whether a start has to build the whole
-     * UI or only bring an activity back is not something a launcher can ask. Whether the app has a
-     * process is the obvious stand-in and it is wrong: a Firebase telemetry service had brought
-     * Grab Merchant's process up 0.7 seconds before one group was opened, so a process was there
-     * while the task and the whole UI still had to be built.
+     * A fixed wait rather than waiting for the others to come up, because nothing a launcher can
+     * read says when an app has. The usage events report a resume a couple of hundred milliseconds
+     * into a start, while the app is still building itself, and whether a start has to build the
+     * whole UI or only bring an activity back cannot be asked either: a Firebase telemetry service
+     * had brought Grab Merchant's process up 0.7 seconds before one group was opened, so a process
+     * was there while the task and the whole UI still had to be built.
      */
-    private const val LAUNCH_GAP_MS = 1000L
+    private const val HELD_BACK_DELAY_MS = 3000L
+
+    /**
+     * How long a launch is given to start its transition before the next member goes out, and its
+     * card comes down, anyway.
+     *
+     * Only a backstop for a start that is never reported, such as a launch that finds its app
+     * already in front and needs no transition, so it has to outlast every start that is. Measured
+     * on a C9D, a cold start took up to 2.3 seconds to start its transition (Grab Merchant) and
+     * Loyverse just under one, and a second here had the next member out while Grab's transition
+     * was still gathering. Five seconds leaves room for a start twice as slow as the slowest seen.
+     */
+    private const val TRANSITION_TIMEOUT_MS = 5000L
+
+    /** The last group opened, which may still have members to launch. */
+    private var current: GroupLaunch? = null
 
     /**
      * [ActivityOptions.setLaunchWindowingMode] is hidden API and blocked for a normal app at
@@ -217,96 +209,73 @@ object AppGroupLauncher {
         // have to run on a context that outlives it.
         val appContext = context.applicationContext
 
-        launcher?.let { AppGroupPlaceholders.show(it, source, members, tiles) }
+        // A member still to come from the last group would land on top of this one.
+        current?.cancel()
+        val cards = launcher?.let { AppGroupPlaceholders.show(it, source, members, tiles) }
+        val group = GroupLaunch(appContext, members, tiles, cards)
+        current = group
 
-        // Launched in group order, so the member the user put first is also the first one up.
-        launchInOrder(appContext, members, tiles, 0)
+        val (heldBack, together) = members.indices.partition { isHeldBack(members[it]) }
+        group.launchInTurn(together + heldBack)
     }
 
     /**
-     * Launches the member at [index] and hands over to the next one once it is up and a whole
-     * [LAUNCH_GAP_MS] has passed since it went out, whichever comes later.
+     * Called when the home screen is asked for, which is the user leaving whatever group is still
+     * on its way. The members it has left to launch would otherwise land on the home screen one by
+     * one, several seconds later in the case of a held-back one.
      */
-    @RequiresApi(Build.VERSION_CODES.R)
-    private fun launchInOrder(
-        context: Context,
-        members: List<ComponentKey>,
-        tiles: List<Rect>,
-        index: Int,
+    fun onHomeIntent() {
+        current?.cancel()
+        current = null
+    }
+
+    /** One group on its way out: the members it has still to launch and the cards standing in. */
+    private class GroupLaunch(
+        private val context: Context,
+        private val members: List<ComponentKey>,
+        private val tiles: List<Rect>,
+        private val cards: AppGroupPlaceholders.Cards?,
     ) {
-        val member = members[index]
-        val launchedAt = System.currentTimeMillis()
-        launchMember(context, member, tiles[index])
-        if (index == members.lastIndex) return
-        onceUp(context, member, launchedAt) {
-            val handOver = Runnable { launchInOrder(context, members, tiles, index + 1) }
-            val gapLeft = launchedAt + LAUNCH_GAP_MS - System.currentTimeMillis()
-            if (gapLeft > 0) {
-                MAIN_EXECUTOR.handler.postDelayed(handOver, gapLeft)
-            } else {
-                handOver.run()
+
+        private var cancelled = false
+
+        /** Stops the members still to come and takes down every card. */
+        fun cancel() {
+            cancelled = true
+            cards?.removeAll()
+        }
+
+        /**
+         * Launches the member at the head of [order], and the next one once WindowManager has
+         * taken this launch through a transition of its own.
+         *
+         * A launch joins whichever transition is still gathering its windows, and a member that
+         * joins one but has not drawn by the time it is sent is left out of it. It is then shown
+         * with no transition at all, and a transition is what moves a new task's surface to its
+         * bounds. Caught on a C9D: YouTube went out 150ms behind Loyverse, joined Loyverse's
+         * transition, was shown 800ms later "without transition" and sat at the top left of the
+         * display, behind Loyverse, while its task reported the right half. Launching every member
+         * at once was seen doing the same, and a second between them never was.
+         *
+         * So the next member goes out once this launch's transition starts playing, which is the
+         * point it stops taking in launches and the point this member's window stands over its
+         * card. A custom animation's start listener is what reports that, and leaving both
+         * animations empty lets each window appear over its card as soon as it is ready.
+         */
+        @RequiresApi(Build.VERSION_CODES.R)
+        fun launchInTurn(order: List<Int>) {
+            if (cancelled) return
+            val index = order.first()
+            val rest = order.drop(1)
+            val started = OnceRunnable {
+                cards?.remove(index)
+                if (rest.isEmpty()) return@OnceRunnable
+                val gap = if (isHeldBack(members[rest.first()])) HELD_BACK_DELAY_MS else 0L
+                MAIN_EXECUTOR.handler.postDelayed({ launchInTurn(rest) }, gap)
             }
+            MAIN_EXECUTOR.handler.postDelayed(started, TRANSITION_TIMEOUT_MS)
+            if (!launchMember(context, members[index], tiles[index], started)) started.run()
         }
-    }
-
-    /**
-     * Runs [onUp] on the main thread once [member] has resumed, or once [LAUNCH_TIMEOUT_MS] has
-     * passed, whichever comes first.
-     *
-     * Usage events are the only account of another app's activities that a launcher outside the
-     * system image can read, and they are treated as a way to move on early rather than as the
-     * thing that moves the group along: the timeout is posted on its own, so a member that never
-     * reports back, or a reading of the events that fails, holds up the rest of the group by no
-     * more than that. Where the permission behind the events is missing the query simply stays
-     * empty and every member waits out the timeout, which is the fixed spacing this used to have.
-     */
-    private fun onceUp(context: Context, member: ComponentKey, launchedAt: Long, onUp: () -> Unit) {
-        val handOver = OnceRunnable(onUp)
-        MAIN_EXECUTOR.handler.postDelayed(handOver, LAUNCH_TIMEOUT_MS)
-        pollUntilResumed(context, member, launchedAt, handOver)
-    }
-
-    private fun pollUntilResumed(
-        context: Context,
-        member: ComponentKey,
-        launchedAt: Long,
-        handOver: Runnable,
-    ) {
-        val usageStats: UsageStatsManager = context.requireSystemService()
-        val handler = UI_HELPER_EXECUTOR.handler
-        handler.postDelayed(
-            object : Runnable {
-                override fun run() {
-                    // Past the timeout the member has been handed over already.
-                    if (System.currentTimeMillis() - launchedAt >= LAUNCH_TIMEOUT_MS) return
-                    if (hasResumed(usageStats, member, launchedAt)) {
-                        MAIN_EXECUTOR.execute(handOver)
-                    } else {
-                        handler.postDelayed(this, READY_POLL_MS)
-                    }
-                }
-            },
-            READY_POLL_MS,
-        )
-    }
-
-    /** Whether [member] has had an activity resumed since [since]. */
-    private fun hasResumed(usageStats: UsageStatsManager, member: ComponentKey, since: Long): Boolean {
-        val events = try {
-            usageStats.queryEvents(since, System.currentTimeMillis())
-        } catch (e: RuntimeException) {
-            Log.w(TAG, "Unable to read usage events", e)
-            return false
-        }
-        val event = UsageEvents.Event()
-        while (events.getNextEvent(event)) {
-            if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED &&
-                event.packageName == member.componentName.packageName
-            ) {
-                return true
-            }
-        }
-        return false
     }
 
     /** Runs [action] the first time it is run and does nothing after that. Main thread only. */
@@ -321,23 +290,39 @@ object AppGroupLauncher {
         }
     }
 
+    private fun isHeldBack(member: ComponentKey): Boolean =
+        member.componentName.packageName in HELD_BACK_PACKAGES
+
+    /**
+     * Launches [member] into [bounds] and runs [onTransitionStarted] on the main thread once its
+     * transition starts playing. Returns false when it could not be launched at all.
+     */
     @RequiresApi(Build.VERSION_CODES.R)
-    private fun launchMember(context: Context, member: ComponentKey, bounds: Rect) {
-        val options = ActivityOptions.makeBasic()
+    private fun launchMember(
+        context: Context,
+        member: ComponentKey,
+        bounds: Rect,
+        onTransitionStarted: Runnable?,
+    ): Boolean {
+        val options = LawnchairQuickstepCompat.activityOptionsCompat
+            .makeCustomAnimation(context, 0, 0, MAIN_EXECUTOR.handler, onTransitionStarted, null)
             .setLaunchBounds(bounds)
             .toBundle()
             .apply { putInt(KEY_LAUNCH_WINDOWING_MODE, launchWindowingMode) }
-        try {
+        return try {
             if (member.user == Process.myUserHandle()) {
                 context.startActivity(AppInfo.makeLaunchIntent(member.componentName), options)
             } else {
                 val launcherApps: LauncherApps = context.requireSystemService()
                 launcherApps.startMainActivity(member.componentName, member.user, null, options)
             }
+            true
         } catch (e: ActivityNotFoundException) {
             onMemberFailed(context, member, e)
+            false
         } catch (e: SecurityException) {
             onMemberFailed(context, member, e)
+            false
         }
     }
 
