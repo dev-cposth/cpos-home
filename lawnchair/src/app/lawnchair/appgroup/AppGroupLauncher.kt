@@ -138,8 +138,8 @@ object AppGroupLauncher {
      * rather than windows, so under freeform a group left in recents goes on pushing later groups
      * off their tiles long after its own windows are gone from the screen. Measured on a C9D at
      * 1920x1080, opening a second group of three over the tasks of the first: every member 120px
-     * sideways and the middle one 67px down as well. Where freeform has to be used, the tiles are
-     * kept out of that scan instead; see [pastDisplayEdges].
+     * sideways and the middle one 67px down as well. Where freeform has to be used, the tiles at
+     * the sides of the display are kept out of that scan instead; see [pastDisplayEdges].
      *
      * The M10 is the exception and has to have freeform. A window that fills less than the display
      * is modal: it is meant to take the touches that land outside it as well, so WindowManager has
@@ -215,8 +215,7 @@ object AppGroupLauncher {
         launcher: Launcher?,
         source: View?,
     ) {
-        val usableArea = getUsableArea(context)
-        val tiles = AppGroupLayout.tile(usableArea, members.size)
+        val tiles = AppGroupLayout.tile(getUsableArea(context), members.size)
         // The activity that starts a group finishes immediately, so the launches that follow it
         // have to run on a context that outlives it.
         val appContext = context.applicationContext
@@ -226,7 +225,7 @@ object AppGroupLauncher {
         val cards = launcher?.let { AppGroupPlaceholders.show(it, source, members, tiles) }
         val bounds = if (launchWindowingMode == WindowConfiguration.WINDOWING_MODE_FREEFORM) {
             val display = context.requireSystemService<WindowManager>().maximumWindowMetrics.bounds
-            tiles.map { pastDisplayEdges(it, usableArea, display) }
+            tiles.map { pastDisplayEdges(it, display) }
         } else {
             tiles
         }
@@ -368,29 +367,27 @@ object AppGroupLauncher {
     }
 
     /**
-     * [tile] reaching a pixel past [display] on each side that meets its edge, and up under the
-     * status bar to a pixel past its top when the tile starts at the top of [usableArea].
+     * [tile] reaching a pixel past [display] on its left or right, wherever it meets that edge.
      *
      * A freeform launch is moved off its bounds whenever two of their sides land within four pixels
      * of the same two sides of a freeform task already on the display, a sixteenth of the display
      * at a time, and the tasks it checks include those of every group still in recents, whether
      * their windows are on screen or not. Measured on a C9D with a group of three left in recents:
-     * a group of two opened over it came up with both windows pushed 120px towards the middle, and
-     * the middle member of another group of three went 120px right and 67px down, out over the
-     * navigation bar.
+     * a group of two opened over it came up with both windows pushed 120px towards the middle,
+     * overlapping by 240px. The check is skipped for bounds that do not fit inside the display, so
+     * a tile poking a pixel past it, where nothing of the window is lost, keeps its place.
      *
-     * The check is skipped for bounds that do not fit inside the display, so a tile poking out of it
-     * by a pixel keeps its place. Past a side of the display nothing of the window is lost. Up under
-     * the status bar the window reaches where a fullscreen one would, which every app already keeps
-     * its content clear of, and that is what gets the middle member of a row out, since it meets no
-     * side of the display. On the C9D the group looked no different for it.
+     * Only the sides, because a freeform window gets no insets for the system bars. One reaching up
+     * under the status bar was moved back down below it whole, and ended 37px behind the navigation
+     * bar with the bottom of the app cut off, and one reaching down behind the navigation bar would
+     * lose its bottom the same way. So the middle member of a row, which meets neither side, is
+     * still moved when the middle member of another group that size is left in recents: on the C9D
+     * it went 120px right and 67px down.
      */
-    private fun pastDisplayEdges(tile: Rect, usableArea: Rect, display: Rect): Rect {
+    private fun pastDisplayEdges(tile: Rect, display: Rect): Rect {
         return Rect(tile).apply {
             if (left <= display.left) left = display.left - 1
             if (right >= display.right) right = display.right + 1
-            if (top <= usableArea.top) top = display.top - 1
-            if (bottom >= display.bottom) bottom = display.bottom + 1
         }
     }
 
