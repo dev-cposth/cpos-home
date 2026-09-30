@@ -19,6 +19,7 @@ package app.lawnchair.appgroup
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import com.android.launcher3.pm.UserCache
 import com.android.launcher3.util.ComponentKey
 import com.android.launcher3.util.window.WindowManagerProxy.MIN_TABLET_WIDTH
@@ -36,6 +37,24 @@ object AppGroup {
 
     private const val MAX_MEMBERS_ON_LARGE_SCREEN = 3
 
+    private const val MAX_MEMBERS_ON_FOUR_MEMBER_DEVICE = 4
+
+    /**
+     * The device families that are offered groups of four, matched by prefix against both
+     * [Build.DEVICE] and [Build.MODEL] the same way as the M10 in [AppGroupLauncher]: the C9D
+     * reports `C9D` for both, the CX `cx` and `CX-2`.
+     *
+     * Measured on a C9D at 1920x1080 and 220dpi, four members came up side by side 480px, or
+     * 349dp, wide each, and all four took touches. The CX runs at the same size and density, its
+     * 1080x1920 panel turned on its side. Both are only ever used in landscape, where the members
+     * share one row; a portrait screen would stack four of them and bury each under the next.
+     *
+     * The M10 is left at three. At 1280x800 four members would be 320px wide each, and it opens
+     * them in freeform, where the two in the middle of a row meet neither side of the display and
+     * can still be pushed off their tiles by a group left in recents; see [AppGroupLauncher].
+     */
+    private val FOUR_MEMBER_DEVICES = listOf("C9", "CX")
+
     private const val EXTRA_MEMBERS = "app_group_members"
 
     /** Neither separator can occur in a flattened component name or in a decimal serial number. */
@@ -48,12 +67,22 @@ object AppGroup {
      * A member is never laid out shorter than it is wide, so on a phone, where the members are
      * stacked at the full width of the screen, every one of them is at least a square. Two of
      * those already have to overlap on a screen less than twice as tall as it is wide, and a
-     * third would leave each member buried under the next, so phones are held to two.
+     * third would leave each member buried under the next, so phones are held to two. Tablets are
+     * held to three, other than the ones in [FOUR_MEMBER_DEVICES].
      */
     fun maxMembers(context: Context): Int {
         val isTablet = context.resources.configuration.smallestScreenWidthDp >= MIN_TABLET_WIDTH
-        return if (isTablet) MAX_MEMBERS_ON_LARGE_SCREEN else MIN_MEMBERS
+        return when {
+            !isTablet -> MIN_MEMBERS
+            isFourMemberDevice -> MAX_MEMBERS_ON_FOUR_MEMBER_DEVICE
+            else -> MAX_MEMBERS_ON_LARGE_SCREEN
+        }
     }
+
+    private val isFourMemberDevice: Boolean
+        get() = FOUR_MEMBER_DEVICES.any { prefix ->
+            Build.DEVICE.startsWith(prefix) || Build.MODEL.startsWith(prefix)
+        }
 
     fun createIntent(context: Context, members: List<ComponentKey>): Intent {
         val userCache = UserCache.INSTANCE.get(context)
