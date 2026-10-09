@@ -42,7 +42,9 @@ object AppGroup {
     /**
      * The device families that are offered groups of four, matched by prefix against both
      * [Build.DEVICE] and [Build.MODEL] the same way as the M10 in [AppGroupLauncher]: the C9D
-     * reports `C9D` for both, the CX `cx` and `CX-2`.
+     * reports `C9D` for both, the CX `cx` and `CX-2`. A CX on the newer board runs Rockchip's
+     * stock identity instead, `rk3576_u` for both, which no other device in the fleet reports:
+     * the C9D carries the same chip under its own name.
      *
      * Measured on a C9D at 1920x1080 and 220dpi, four members came up side by side 480px, or
      * 349dp, wide each, and all four took touches. The CX runs at the same size and density, its
@@ -53,7 +55,7 @@ object AppGroup {
      * them in freeform, where the two in the middle of a row meet neither side of the display and
      * can still be pushed off their tiles by a group left in recents; see [AppGroupLauncher].
      */
-    private val FOUR_MEMBER_DEVICES = listOf("C9", "CX")
+    private val FOUR_MEMBER_DEVICES = listOf("C9", "CX", "rk3576_u")
 
     private const val EXTRA_MEMBERS = "app_group_members"
 
