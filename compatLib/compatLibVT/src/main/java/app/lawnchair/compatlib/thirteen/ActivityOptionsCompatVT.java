@@ -32,10 +32,16 @@ public class ActivityOptionsCompatVT extends ActivityOptionsCompatVS {
             @NonNull Handler callbackHandler,
             Runnable callback,
             Runnable finishedListener) {
-        return ActivityOptions.makeCustomTaskAnimation(
+        // Not makeCustomTaskAnimation: overriding the task transition needs
+        // START_TASKS_FROM_RECENTS, which only the recents component holds, and on every device
+        // that is the ROM's own QuickStep, never this launcher. Without it T refuses the start with
+        // a SecurityException; a plain custom animation keeps the system's opening animation and
+        // still reports the start.
+        return ActivityOptions.makeCustomAnimation(
                 context,
                 enterResId,
                 exitResId,
+                0 /* backgroundColor */,
                 callbackHandler,
                 elapsedRealTime -> {
                     if (callback != null) {

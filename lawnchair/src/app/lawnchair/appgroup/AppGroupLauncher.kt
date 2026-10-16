@@ -320,9 +320,11 @@ object AppGroupLauncher {
      * not be launched at all.
      *
      * The empty custom animation carries only the listeners: a task's opening animation stays the
-     * system's own unless the options ask to override it, which these do not. On T alone the compat
-     * layer does override it, with nothing, and never reports the finish, so there the card comes
-     * down [OPEN_ANIMATION_TIMEOUT_MS] after the start under a window that is already in place.
+     * system's own unless the options ask to override it, which these must not: only the recents
+     * component may, and that is never this launcher, so T refuses the start with a
+     * SecurityException (on a Telpo M10 every member came back as not installed). On T the compat
+     * layer never reports the finish, so there the card comes down [OPEN_ANIMATION_TIMEOUT_MS]
+     * after the start under a window that is already in place.
      */
     @RequiresApi(Build.VERSION_CODES.R)
     private fun launchMember(
