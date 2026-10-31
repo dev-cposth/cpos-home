@@ -402,6 +402,12 @@ public class ItemClickHandler {
     private static void startAppShortcutOrInfoActivity(View v, ItemInfo item, Launcher launcher) {
         TestLogging.recordEvent(
                 TestProtocol.SEQUENCE_MAIN, "start: startAppShortcutOrInfoActivity");
+        // An app of an open group comes back with the rest of it, not alone in its tile.
+        if (item.itemType == LauncherSettings.Favorites.ITEM_TYPE_APPLICATION
+                && AppGroupLauncher.INSTANCE.launchOpenGroupOf(
+                        launcher, v, item.getComponentKey())) {
+            return;
+        }
         Intent intent = item.getIntent();
         if (item instanceof ItemInfoWithIcon itemInfoWithIcon) {
             if ((itemInfoWithIcon.runtimeStatusFlags

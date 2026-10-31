@@ -109,6 +109,9 @@ object AppGroupLauncher {
     /** The last group opened, which may still have members to launch. */
     private var current: GroupLaunch? = null
 
+    /** The members of the last group opened, which outlive its launch; see [launchOpenGroupOf]. */
+    private var openGroup: List<ComponentKey> = emptyList()
+
     /**
      * [ActivityOptions.setLaunchWindowingMode] is hidden API and blocked for a normal app at
      * runtime. The bundle it produces is plain data that the system parses on its own side though,
@@ -182,6 +185,26 @@ object AppGroupLauncher {
         launch(launcher, AppGroup.getMembers(launcher, intent), launcher, source)
     }
 
+    /**
+     * Opens the whole of the last group opened if [member] is one of its apps, and returns whether
+     * it did. [source] is the icon of that app, which was tapped in the launcher.
+     *
+     * The task of a member stays in its tile after the user has gone home, so starting that one app
+     * brings back its tile alone over the launcher, with the other members still hidden behind the
+     * launcher. Measured on an Android 14 emulator at 1920x1080 with a group of three: Chrome came
+     * back in its left third and the other two stayed `visible=false`.
+     *
+     * Whether the tasks are still there cannot be asked, because only the recents component may
+     * read the tasks of other apps and that is never this launcher. So a group counts as open until
+     * another one is opened or the launcher's process goes away, and a member tapped after its
+     * group has been cleared from recents opens the group again rather than the app alone.
+     */
+    fun launchOpenGroupOf(launcher: Launcher, source: View?, member: ComponentKey?): Boolean {
+        if (member == null || member !in openGroup) return false
+        launch(launcher, openGroup, launcher, source)
+        return true
+    }
+
     @JvmOverloads
     fun launch(
         context: Context,
@@ -231,6 +254,7 @@ object AppGroupLauncher {
         }
         val group = GroupLaunch(appContext, members, bounds, cards)
         current = group
+        openGroup = members
 
         val (heldBack, together) = members.indices.partition { isHeldBack(members[it]) }
         group.launchInTurn(together + heldBack)
