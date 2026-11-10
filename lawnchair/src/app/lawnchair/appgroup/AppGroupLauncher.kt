@@ -33,6 +33,7 @@ import android.widget.Toast
 import androidx.annotation.RequiresApi
 import app.lawnchair.compat.LawnchairQuickstepCompat
 import app.lawnchair.util.requireSystemService
+import com.android.launcher3.BaseActivity
 import com.android.launcher3.Launcher
 import com.android.launcher3.R
 import com.android.launcher3.Utilities
@@ -106,10 +107,16 @@ object AppGroupLauncher {
      */
     private const val OPEN_ANIMATION_TIMEOUT_MS = 1000L
 
+    /**
+     * How long the launcher's window is given to be hidden after the opening animation of a member
+     * started alone has ended; see [launchOpenGroupMember].
+     */
+    private const val MEMBER_SETTLE_MS = 600L
+
     /** The last group opened, which may still have members to launch. */
     private var current: GroupLaunch? = null
 
-    /** The members of the last group opened, which outlive its launch; see [launchOpenGroupOf]. */
+    /** The members of the last group opened, which outlive its launch; see [launchOpenGroupMember]. */
     private var openGroup: List<ComponentKey> = emptyList()
 
     /**
@@ -186,22 +193,77 @@ object AppGroupLauncher {
     }
 
     /**
-     * Opens the whole of the last group opened if [member] is one of its apps, and returns whether
-     * it did. [source] is the icon of that app, which was tapped in the launcher.
+     * Starts [member] alone if it is one of the apps of the last group opened, and returns whether
+     * it did. [source] is the icon of that app, which was tapped in the launcher. If the group
+     * turns out to be still open, the rest of it is brought back with the app.
      *
      * The task of a member stays in its tile after the user has gone home, so starting that one app
      * brings back its tile alone over the launcher, with the other members still hidden behind the
      * launcher. Measured on an Android 14 emulator at 1920x1080 with a group of three: Chrome came
-     * back in its left third and the other two stayed `visible=false`.
+     * back in its left third and the other two stayed `visible=false`. Once the group has been
+     * cleared from recents though, the same start opens the app full screen, and that is what the
+     * user expects from its icon.
      *
-     * Whether the tasks are still there cannot be asked, because only the recents component may
-     * read the tasks of other apps and that is never this launcher. So a group counts as open until
-     * another one is opened or the launcher's process goes away, and a member tapped after its
-     * group has been cleared from recents opens the group again rather than the app alone.
+     * Which of the two it will be cannot be asked beforehand, because only the recents component
+     * may read the tasks of other apps and that is never this launcher. It shows afterwards in the
+     * launcher itself: an app full screen covers it and hides its window, while a tile leaves it
+     * visible behind. So once the opening animation is over and the launcher has had
+     * [MEMBER_SETTLE_MS] more, a window still shown means a tile, and the other members are
+     * launched into theirs. A hidden window means the group is gone, and it is forgotten.
+     *
+     * The window rather than the launcher's stop, because the stop waits for the app to be resumed
+     * and a cold start is still building itself well after its splash screen has covered the
+     * launcher. Measured on a CX-2 Gen 2 (rk3576) with the group cleared from recents: Loyverse
+     * resumed 1 second after the tap and the launcher stopped a quarter of a second after that,
+     * while the check, a second after the tap, already found the launcher's window hidden.
+     *
+     * The app is started here rather than by the launcher's own launch, because the end of that
+     * one is never reported: its remote animation is only for the recents component, so the system
+     * drops it and plays its own animation instead (`remoteTransition = null` on the rk3576).
      */
-    fun launchOpenGroupOf(launcher: Launcher, source: View?, member: ComponentKey?): Boolean {
+    fun launchOpenGroupMember(launcher: Launcher, source: View?, member: ComponentKey?): Boolean {
         if (member == null || member !in openGroup) return false
-        launch(launcher, openGroup, launcher, source)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+        val group = openGroup
+        val handler = MAIN_EXECUTOR.handler
+        var settled = false
+        lateinit var onStopped: Runnable
+        val check = object : Runnable {
+            override fun run() {
+                if (settled) return
+                settled = true
+                launcher.removeEventCallback(BaseActivity.EVENT_STOPPED, onStopped)
+                // Another group opened in the meantime, or the user is back on the home screen.
+                if (openGroup !== group || launcher.hasWindowFocus()) return
+                if (!launcher.isStarted || launcher.dragLayer.windowVisibility != View.VISIBLE) {
+                    Log.d(TAG, "${member.componentName} opened alone, its group is closed")
+                    openGroup = emptyList()
+                    return
+                }
+                Log.d(TAG, "${member.componentName} came back in its tile, bringing its group")
+                launchTiled(launcher, group, launcher, source, alreadyUp = group.indexOf(member))
+            }
+        }
+        onStopped = Runnable {
+            if (settled) return@Runnable
+            settled = true
+            handler.removeCallbacks(check)
+            Log.d(TAG, "${member.componentName} opened alone, its group is closed")
+            if (openGroup === group) openGroup = emptyList()
+        }
+        val finished = OnceRunnable {
+            handler.removeCallbacks(check)
+            handler.postDelayed(check, MEMBER_SETTLE_MS)
+        }
+        val started = OnceRunnable { handler.postDelayed(finished, OPEN_ANIMATION_TIMEOUT_MS) }
+        launcher.addEventCallback(BaseActivity.EVENT_STOPPED, onStopped)
+        handler.postDelayed(started, TRANSITION_TIMEOUT_MS)
+        if (!launchMember(launcher, member, null, started, finished)) {
+            settled = true
+            handler.removeCallbacks(started)
+            handler.removeCallbacks(finished)
+            launcher.removeEventCallback(BaseActivity.EVENT_STOPPED, onStopped)
+        }
         return true
     }
 
@@ -231,12 +293,18 @@ object AppGroupLauncher {
         launchTiled(context, members, launcher, source)
     }
 
+    /**
+     * Launches [members] into their tiles, all but the one at [alreadyUp], whose window is in its
+     * tile already. Relaunching that one would bring no transition, and a launch that brings none
+     * holds the next member back for all of [TRANSITION_TIMEOUT_MS].
+     */
     @RequiresApi(Build.VERSION_CODES.R)
     private fun launchTiled(
         context: Context,
         members: List<ComponentKey>,
         launcher: Launcher?,
         source: View?,
+        alreadyUp: Int = -1,
     ) {
         val tiles = AppGroupLayout.tile(getUsableArea(context), members.size)
         // The activity that starts a group finishes immediately, so the launches that follow it
@@ -246,6 +314,7 @@ object AppGroupLauncher {
         // A member still to come from the last group would land on top of this one.
         current?.cancel()
         val cards = launcher?.let { AppGroupPlaceholders.show(it, source, members, tiles) }
+        if (alreadyUp >= 0) cards?.remove(alreadyUp)
         val bounds = if (launchWindowingMode == WindowConfiguration.WINDOWING_MODE_FREEFORM) {
             val display = context.requireSystemService<WindowManager>().maximumWindowMetrics.bounds
             tiles.map { pastDisplayEdges(it, display) }
@@ -256,7 +325,9 @@ object AppGroupLauncher {
         current = group
         openGroup = members
 
-        val (heldBack, together) = members.indices.partition { isHeldBack(members[it]) }
+        val (heldBack, together) = members.indices
+            .filter { it != alreadyUp }
+            .partition { isHeldBack(members[it]) }
         group.launchInTurn(together + heldBack)
     }
 
@@ -341,7 +412,8 @@ object AppGroupLauncher {
     /**
      * Launches [member] into [bounds] and runs [onTransitionStarted] and [onTransitionFinished] on
      * the main thread as its transition starts and finishes playing. Returns false when it could
-     * not be launched at all.
+     * not be launched at all. Without [bounds] it is launched the way its icon would launch it,
+     * back into its own task wherever that is, or full screen.
      *
      * The empty custom animation carries only the listeners: a task's opening animation stays the
      * system's own unless the options ask to override it, which these must not: only the recents
@@ -354,7 +426,7 @@ object AppGroupLauncher {
     private fun launchMember(
         context: Context,
         member: ComponentKey,
-        bounds: Rect,
+        bounds: Rect?,
         onTransitionStarted: Runnable?,
         onTransitionFinished: Runnable?,
     ): Boolean {
@@ -367,9 +439,9 @@ object AppGroupLauncher {
                 onTransitionStarted,
                 onTransitionFinished,
             )
-            .setLaunchBounds(bounds)
+            .apply { if (bounds != null) setLaunchBounds(bounds) }
             .toBundle()
-            .apply { putInt(KEY_LAUNCH_WINDOWING_MODE, launchWindowingMode) }
+            .apply { if (bounds != null) putInt(KEY_LAUNCH_WINDOWING_MODE, launchWindowingMode) }
         return try {
             if (member.user == Process.myUserHandle()) {
                 context.startActivity(AppInfo.makeLaunchIntent(member.componentName), options)
