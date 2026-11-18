@@ -48,7 +48,9 @@ public class ComponentKey {
 
     @Override
     public boolean equals(Object o) {
-        ComponentKey other = (ComponentKey) o;
+        // Compose state compares lists of keys with empty slots in them, so a null has to come
+        // back unequal rather than throw.
+        if (!(o instanceof ComponentKey other)) return false;
         return other.componentName.equals(componentName) && other.user.equals(user);
     }
 

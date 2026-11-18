@@ -23,12 +23,24 @@ import com.android.launcher3.model.data.ItemInfo;
 import com.android.launcher3.model.data.WorkspaceItemInfo;
 import com.android.launcher3.shortcuts.ShortcutKey;
 
+import app.lawnchair.appgroup.AppGroup;
+
 public class ShortcutUtil {
     /**
      * Returns true when we should show shortcut menu for the item.
      */
     public static boolean supportsShortcuts(ItemInfo info) {
         return isActive(info) && (isApp(info) || isPinnedShortcut(info));
+    }
+
+    /**
+     * Returns true when the item has a long press menu to show. That is every item with shortcuts,
+     * and app groups, whose menu only offers to edit the group. They are kept out of
+     * {@link #supportsShortcuts} because that also asks for notification dots, which are matched by
+     * package, and the package of a group is that of the launcher itself.
+     */
+    public static boolean supportsShortcutMenu(ItemInfo info) {
+        return supportsShortcuts(info) || (isActive(info) && AppGroup.INSTANCE.isAppGroup(info));
     }
 
     /**

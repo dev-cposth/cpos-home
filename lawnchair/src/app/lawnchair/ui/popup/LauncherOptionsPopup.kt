@@ -5,6 +5,7 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import app.lawnchair.appgroup.FreeformSupport
 import app.lawnchair.preferences2.PreferenceManager2.Companion.getInstance
+import app.lawnchair.reardisplay.RearDisplay
 import app.lawnchair.recents.RecentsRepair
 import com.android.launcher3.Launcher
 import com.android.launcher3.R
@@ -160,8 +161,12 @@ object LauncherOptionsPopup {
                     true
                 }
             }
+            // A device that cannot tile apps can still pair one app full screen with one on the
+            // rear screen.
             .filter {
-                it.identifier != "app_group" || FreeformSupport.isSupportedOnDevice(launcher)
+                it.identifier != "app_group" ||
+                    FreeformSupport.isSupportedOnDevice(launcher) ||
+                    RearDisplay.find(launcher) != null
             }
             // Nothing to repair where no other launcher holds the Recents screen.
             .filter {

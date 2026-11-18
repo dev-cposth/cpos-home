@@ -707,13 +707,27 @@
     <!-- Message shown when all home screen views are removed -->
     <string name="home_screen_all_views_removed_msg">หน้าจอหลักถูกล้างแล้ว</string>
 
-    <!-- App groups: 2 or 3 apps opened next to each other as freeform windows -->
+    <!-- App groups: a few apps opened next to each other as tiled windows, and one more on the rear screen -->
     <string name="app_group">กลุ่มแอป (Beta)</string>
-    <string name="app_group_description">เลือกแอปที่ต้องการให้เปิดขึ้นมาพร้อมกันแบบแบ่งจอ</string>
+    <string name="app_group_edit_title">แก้ไขกลุ่มแอป</string>
+    <string name="app_group_description">เลือกรูปแบบจอ แล้วแตะแต่ละช่องเพื่อเลือกแอปที่จะเปิดในช่องนั้น</string>
     <string name="app_group_member_count"><xliff:g id="count" example="2">%1$d</xliff:g> แอป</string>
-    <string name="app_group_selected_count">เลือกแล้ว <xliff:g id="selected" example="1">%1$d</xliff:g> จาก <xliff:g id="total" example="2">%2$d</xliff:g></string>
     <string name="app_group_name">ชื่อกลุ่ม (ไม่บังคับ)</string>
     <string name="app_group_create">สร้าง</string>
+    <string name="app_group_save">บันทึก</string>
+    <string name="app_group_edit">แก้ไขกลุ่ม</string>
+    <string name="app_group_layout">รูปแบบจอ</string>
+    <string name="app_group_layout_full">เต็มจอ</string>
+    <string name="app_group_front_screen">จอหน้า</string>
+    <string name="app_group_rear_screen">จอหลัง</string>
+    <string name="app_group_rear_none">ไม่ใช้</string>
+    <string name="app_group_choose_app">เลือกแอป</string>
+    <string name="app_group_clear">เอาออก</string>
+    <string name="app_group_search">ค้นหาแอป</string>
+    <string name="app_group_incomplete">เลือกแอปให้ครบทุกช่อง</string>
+    <string name="app_group_rear_required">แบบเต็มจอต้องเลือกแอปจอหลังด้วย</string>
+    <string name="app_group_rear_unavailable">ไม่พบจอหลัง จึงเปิดเฉพาะจอหน้า</string>
+    <string name="app_group_close_to_apply">แอปของกลุ่มนี้ที่ยังเปิดค้างอยู่จะยังเป็นขนาดเดิม จนกว่าจะปิดแอปจากหน้า Recents</string>
     <string name="app_group_force_resizable_hint">มีแอปที่เลือกไว้ไม่รองรับการปรับขนาดหน้าต่าง ต้องเปิด force resizable activities แอปนั้นถึงจะเต็มหน้าต่างของตัวเอง</string>
     <string name="app_group_restart_required">ปรับการตั้งค่าระบบให้แล้ว ต้องรีสตาร์ทเครื่องก่อนถึงจะใช้กลุ่มแอปนี้ได้</string>
     <string name="app_group_setup_required">กลุ่มแอปต้องเปิด freeform windows และ force resizable activities ใน developer options ก่อน</string>

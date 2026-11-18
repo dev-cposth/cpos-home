@@ -938,13 +938,30 @@
     <!-- Message shown when all home screen views are removed -->
     <string name="home_screen_all_views_removed_msg">Home screen cleared</string>
 
-    <!-- App groups: 2 or 3 apps opened next to each other as tiled windows -->
+    <!-- App groups: a few apps opened next to each other as tiled windows, and one more on the rear screen -->
     <string name="app_group">App group (Beta)</string>
-    <string name="app_group_description">Pick the apps that should open next to each other.</string>
+    <string name="app_group_edit_title">Edit app group</string>
+    <string name="app_group_description">Pick a layout, then tap each part of the screen to choose the app that opens there.</string>
     <string name="app_group_member_count"><xliff:g id="count" example="2">%1$d</xliff:g> apps</string>
-    <string name="app_group_selected_count">Selected <xliff:g id="selected" example="1">%1$d</xliff:g> of <xliff:g id="total" example="2">%2$d</xliff:g></string>
     <string name="app_group_name">Group name (optional)</string>
     <string name="app_group_create">Create</string>
+    <string name="app_group_save">Save</string>
+    <!-- Long-press menu option on the icon of an app group -->
+    <string name="app_group_edit">Edit group</string>
+    <string name="app_group_layout">Layout</string>
+    <!-- Layout with one app filling the main screen, paired with an app on the rear screen -->
+    <string name="app_group_layout_full">Full screen</string>
+    <string name="app_group_front_screen">Main screen</string>
+    <string name="app_group_rear_screen">Rear screen</string>
+    <string name="app_group_rear_none">None</string>
+    <string name="app_group_choose_app">Choose app</string>
+    <string name="app_group_clear">Remove</string>
+    <string name="app_group_search">Search apps</string>
+    <string name="app_group_incomplete">Choose an app for every part of the screen</string>
+    <string name="app_group_rear_required">Full screen needs an app on the rear screen too</string>
+    <string name="app_group_rear_unavailable">There is no rear screen, so only the main screen was opened</string>
+    <!-- Shown after an app group is changed: Android keeps an app that is already open at the size it was left at -->
+    <string name="app_group_close_to_apply">Apps of this group that are still open keep their old size until they are closed from Recents</string>
     <string name="app_group_force_resizable_hint">One of the selected apps does not support resizing. Force resizable activities has to be turned on for it to fill its window.</string>
     <string name="app_group_restart_required">System settings updated. Restart the device before using this app group.</string>
     <string name="app_group_setup_required">App groups need freeform windows and force resizable activities turned on in developer options.</string>

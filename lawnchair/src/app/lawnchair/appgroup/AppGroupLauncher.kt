@@ -27,11 +27,11 @@ import android.os.Build
 import android.os.Process
 import android.util.Log
 import android.view.View
-import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.annotation.RequiresApi
 import app.lawnchair.compat.LawnchairQuickstepCompat
+import app.lawnchair.reardisplay.RearDisplay
 import app.lawnchair.util.requireSystemService
 import com.android.launcher3.BaseActivity
 import com.android.launcher3.Launcher
@@ -42,7 +42,8 @@ import com.android.launcher3.util.ComponentKey
 import com.android.launcher3.util.Executors.MAIN_EXECUTOR
 
 /**
- * Opens the members of an app group side by side as tiled windows.
+ * Opens the members of an app group side by side as tiled windows, and its rear member on the
+ * rear screen.
  *
  * Split screen is driven by the system UI and is out of reach for a launcher that is not part of
  * the system image, so the windows are tiled by hand instead: every member is launched with the
@@ -113,11 +114,23 @@ object AppGroupLauncher {
      */
     private const val MEMBER_SETTLE_MS = 600L
 
+    /**
+     * How long the rear screen's member is given to start its transition before the main display's
+     * members go out anyway. Shorter than [TRANSITION_TIMEOUT_MS], because a start on a second
+     * display may never be reported to the custom animation's listener, and the members the user
+     * is actually looking at should not sit behind it for five seconds when it is not.
+     */
+    private const val REAR_TRANSITION_TIMEOUT_MS = 1500L
+
     /** The last group opened, which may still have members to launch. */
     private var current: GroupLaunch? = null
 
-    /** The members of the last group opened, which outlive its launch; see [launchOpenGroupMember]. */
-    private var openGroup: List<ComponentKey> = emptyList()
+    /**
+     * The tiles of the last group opened, which outlive its launch; see [launchOpenGroupMember].
+     * Only a group that tiles the main display, and without its rear member, which is never hidden
+     * behind the launcher and so never has to be brought back with the rest.
+     */
+    private var openGroup: AppGroupSpec? = null
 
     /**
      * [ActivityOptions.setLaunchWindowingMode] is hidden API and blocked for a normal app at
@@ -189,7 +202,7 @@ object AppGroupLauncher {
      * the placeholder cards fan out from.
      */
     fun launchFromLauncher(launcher: Launcher, source: View?, intent: Intent) {
-        launch(launcher, AppGroup.getMembers(launcher, intent), launcher, source)
+        launch(launcher, AppGroup.getSpec(launcher, intent), launcher, source)
     }
 
     /**
@@ -222,9 +235,9 @@ object AppGroupLauncher {
      * drops it and plays its own animation instead (`remoteTransition = null` on the rk3576).
      */
     fun launchOpenGroupMember(launcher: Launcher, source: View?, member: ComponentKey?): Boolean {
-        if (member == null || member !in openGroup) return false
+        val group = openGroup ?: return false
+        if (member == null || member !in group.front) return false
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
-        val group = openGroup
         val handler = MAIN_EXECUTOR.handler
         var settled = false
         lateinit var onStopped: Runnable
@@ -237,11 +250,11 @@ object AppGroupLauncher {
                 if (openGroup !== group || launcher.hasWindowFocus()) return
                 if (!launcher.isStarted || launcher.dragLayer.windowVisibility != View.VISIBLE) {
                     Log.d(TAG, "${member.componentName} opened alone, its group is closed")
-                    openGroup = emptyList()
+                    openGroup = null
                     return
                 }
                 Log.d(TAG, "${member.componentName} came back in its tile, bringing its group")
-                launchTiled(launcher, group, launcher, source, alreadyUp = group.indexOf(member))
+                launchGroup(launcher, group, launcher, source, alreadyUp = group.front.indexOf(member))
             }
         }
         onStopped = Runnable {
@@ -249,7 +262,7 @@ object AppGroupLauncher {
             settled = true
             handler.removeCallbacks(check)
             Log.d(TAG, "${member.componentName} opened alone, its group is closed")
-            if (openGroup === group) openGroup = emptyList()
+            if (openGroup === group) openGroup = null
         }
         val finished = OnceRunnable {
             handler.removeCallbacks(check)
@@ -258,7 +271,7 @@ object AppGroupLauncher {
         val started = OnceRunnable { handler.postDelayed(finished, OPEN_ANIMATION_TIMEOUT_MS) }
         launcher.addEventCallback(BaseActivity.EVENT_STOPPED, onStopped)
         handler.postDelayed(started, TRANSITION_TIMEOUT_MS)
-        if (!launchMember(launcher, member, null, started, finished)) {
+        if (!launchMember(launcher, MemberLaunch(member), started, finished)) {
             settled = true
             handler.removeCallbacks(started)
             handler.removeCallbacks(finished)
@@ -267,69 +280,139 @@ object AppGroupLauncher {
         return true
     }
 
-    @JvmOverloads
     fun launch(
         context: Context,
-        members: List<ComponentKey>,
+        spec: AppGroupSpec,
         launcher: Launcher? = null,
         source: View? = null,
     ) {
-        if (members.size < AppGroup.MIN_MEMBERS) {
-            Log.w(TAG, "Ignoring app group with ${members.size} member(s)")
+        if (!spec.isValid) {
+            Log.w(TAG, "Ignoring app group with ${spec.front.size} member(s) and rear ${spec.rear}")
             Toast.makeText(context, R.string.app_group_not_available, Toast.LENGTH_SHORT).show()
+            return
+        }
+        // Every launch below goes through the window metrics and the launch bounds API.
+        if (!Utilities.ATLEAST_R) {
+            Toast.makeText(context, R.string.app_group_unsupported_device, Toast.LENGTH_LONG).show()
             return
         }
         // A group already on the home screen outlives the device check the option list is hidden
         // by, so it is asked again here rather than leaving the placeholders on a screen no window
-        // will ever reach.
-        if (!FreeformSupport.isSupportedOnDevice(context)) {
+        // will ever reach. A single member on the main display opens full screen and needs none of
+        // it, which is what lets a device that cannot tile still pair its two screens.
+        if (spec.isTiled && !FreeformSupport.isSupportedOnDevice(context)) {
             Toast.makeText(context, R.string.app_group_unsupported_device, Toast.LENGTH_LONG).show()
             return
         }
-        if (!FreeformSupport.isFreeformEnabled(context)) {
+        if (spec.isTiled && !FreeformSupport.isFreeformEnabled(context)) {
             Toast.makeText(context, R.string.app_group_freeform_disabled, Toast.LENGTH_LONG).show()
             return
         }
-        launchTiled(context, members, launcher, source)
+        launchGroup(context, spec, launcher, source)
     }
 
     /**
-     * Launches [members] into their tiles, all but the one at [alreadyUp], whose window is in its
-     * tile already. Relaunching that one would bring no transition, and a launch that brings none
-     * holds the next member back for all of [TRANSITION_TIMEOUT_MS].
+     * Launches the members of [spec] onto their screens, all but the front member at [alreadyUp],
+     * whose window is in its tile already. Relaunching that one would bring no transition, and a
+     * launch that brings none holds the next member back for all of [TRANSITION_TIMEOUT_MS].
+     *
+     * The rear screen's member goes first. Whichever display took the last launch is the one with
+     * focus, and the keys go to the focused window, including those of a barcode scanner, which
+     * types like a keyboard. Launched last, the rear member would take every scan away from the
+     * apps on the main display until the user touched one of them.
+     *
+     * Only a member that is not running yet is put where the group says. An app that already has a
+     * task is brought to the front in it as it is, at the size and place it was left: launch bounds
+     * are only laid onto a task as it is created, and a windowing mode that matches the display's
+     * own, full screen, is read as no preference and leaves the task in the mode it has. A task
+     * that is full screen does switch to the tiles' mode, still covering the whole display. Measured
+     * on a C9D (Android 14): Chrome left in the left third by one group stayed there when a group of
+     * halves opened it, when a group opened it alone, and when a group sent it to the rear screen,
+     * where it kept its 640px. Nothing short of closing the app, from Recents or by a restart,
+     * changes that: resizing another app's task takes MANAGE_ACTIVITY_TASKS, which only the system
+     * is granted.
      */
     @RequiresApi(Build.VERSION_CODES.R)
-    private fun launchTiled(
+    private fun launchGroup(
         context: Context,
-        members: List<ComponentKey>,
+        spec: AppGroupSpec,
         launcher: Launcher?,
         source: View?,
         alreadyUp: Int = -1,
     ) {
-        val tiles = AppGroupLayout.tile(getUsableArea(context), members.size)
+        val tiles = AppGroupLayout.tile(AppGroupLayout.usableArea(context), spec.weights)
         // The activity that starts a group finishes immediately, so the launches that follow it
         // have to run on a context that outlives it.
         val appContext = context.applicationContext
 
         // A member still to come from the last group would land on top of this one.
         current?.cancel()
-        val cards = launcher?.let { AppGroupPlaceholders.show(it, source, members, tiles) }
+        val cards = launcher?.let { AppGroupPlaceholders.show(it, source, spec.front, tiles) }
         if (alreadyUp >= 0) cards?.remove(alreadyUp)
-        val bounds = if (launchWindowingMode == WindowConfiguration.WINDOWING_MODE_FREEFORM) {
-            val display = context.requireSystemService<WindowManager>().maximumWindowMetrics.bounds
-            tiles.map { pastDisplayEdges(it, display) }
-        } else {
-            tiles
-        }
-        val group = GroupLaunch(appContext, members, bounds, cards)
-        current = group
-        openGroup = members
+        val bounds = when {
+            // Full screen, the way the app's own icon opens it.
+            !spec.isTiled -> listOf(null)
 
-        val (heldBack, together) = members.indices
-            .filter { it != alreadyUp }
-            .partition { isHeldBack(members[it]) }
-        group.launchInTurn(together + heldBack)
+            launchWindowingMode == WindowConfiguration.WINDOWING_MODE_FREEFORM -> {
+                val display = context.requireSystemService<WindowManager>().maximumWindowMetrics.bounds
+                tiles.map { pastDisplayEdges(it, display) }
+            }
+
+            else -> tiles
+        }
+        val front = spec.front.indices.filter { it != alreadyUp }.map { index ->
+            MemberLaunch(
+                member = spec.front[index],
+                bounds = bounds[index],
+                windowingMode = if (spec.isTiled) launchWindowingMode else null,
+                card = index,
+            )
+        }
+        val rear = spec.rear?.let { member -> rearLaunch(context, member) }
+        val group = GroupLaunch(appContext, cards)
+        current = group
+        openGroup = if (spec.isTiled) spec.copy(rear = null) else null
+
+        // A held back member goes out last, the rear one included: it is the start the others
+        // must be kept off, which matters more than where the focus ends up.
+        val (heldBack, together) = front.partition { isHeldBack(it.member) }
+        val rearHeldBack = rear != null && isHeldBack(rear.member)
+        group.launchInTurn(
+            listOfNotNull(rear.takeUnless { rearHeldBack }) +
+                together +
+                heldBack +
+                listOfNotNull(rear.takeIf { rearHeldBack }),
+        )
     }
+
+    /**
+     * The launch of [member] onto the rear screen, which moves its task there if it is already
+     * open, or null when the device has no rear screen to put it on, such as one whose HDMI screen
+     * has been unplugged since the group was made. The rest of the group still opens.
+     */
+    private fun rearLaunch(context: Context, member: ComponentKey): MemberLaunch? {
+        val display = RearDisplay.find(context)
+        if (display == null) {
+            Log.w(TAG, "No rear screen for ${member.componentName}")
+            Toast.makeText(context, R.string.app_group_rear_unavailable, Toast.LENGTH_LONG).show()
+            return null
+        }
+        return MemberLaunch(member = member, displayId = display.displayId)
+    }
+
+    /**
+     * One member's launch: [bounds] and [windowingMode] where they are set, on [displayId] if it is
+     * not the main display, and the index of the [card] standing in for it until its window is up.
+     * With none of them, the app is launched the way its icon would launch it, back into its own
+     * task wherever that is, or full screen.
+     */
+    private class MemberLaunch(
+        val member: ComponentKey,
+        val bounds: Rect? = null,
+        val windowingMode: Int? = null,
+        val displayId: Int? = null,
+        val card: Int? = null,
+    )
 
     /**
      * Called when the home screen is asked for, which is the user leaving whatever group is still
@@ -344,8 +427,6 @@ object AppGroupLauncher {
     /** One group on its way out: the members it has still to launch and the cards standing in. */
     private class GroupLaunch(
         private val context: Context,
-        private val members: List<ComponentKey>,
-        private val tiles: List<Rect>,
         private val cards: AppGroupPlaceholders.Cards?,
     ) {
 
@@ -375,19 +456,20 @@ object AppGroupLauncher {
          * listeners are what report the two.
          */
         @RequiresApi(Build.VERSION_CODES.R)
-        fun launchInTurn(order: List<Int>) {
-            if (cancelled) return
-            val index = order.first()
+        fun launchInTurn(order: List<MemberLaunch>) {
+            if (cancelled || order.isEmpty()) return
+            val launch = order.first()
             val rest = order.drop(1)
-            val finished = OnceRunnable { cards?.remove(index) }
+            val finished = OnceRunnable { launch.card?.let { cards?.remove(it) } }
             val started = OnceRunnable {
                 MAIN_EXECUTOR.handler.postDelayed(finished, OPEN_ANIMATION_TIMEOUT_MS)
                 if (rest.isEmpty()) return@OnceRunnable
-                val gap = if (isHeldBack(members[rest.first()])) HELD_BACK_DELAY_MS else 0L
+                val gap = if (isHeldBack(rest.first().member)) HELD_BACK_DELAY_MS else 0L
                 MAIN_EXECUTOR.handler.postDelayed({ launchInTurn(rest) }, gap)
             }
-            MAIN_EXECUTOR.handler.postDelayed(started, TRANSITION_TIMEOUT_MS)
-            if (!launchMember(context, members[index], tiles[index], started, finished)) {
+            val timeout = if (launch.displayId != null) REAR_TRANSITION_TIMEOUT_MS else TRANSITION_TIMEOUT_MS
+            MAIN_EXECUTOR.handler.postDelayed(started, timeout)
+            if (!launchMember(context, launch, started, finished)) {
                 started.run()
                 finished.run()
             }
@@ -406,14 +488,12 @@ object AppGroupLauncher {
         }
     }
 
-    private fun isHeldBack(member: ComponentKey): Boolean =
-        member.componentName.packageName in HELD_BACK_PACKAGES
+    private fun isHeldBack(member: ComponentKey): Boolean = member.componentName.packageName in HELD_BACK_PACKAGES
 
     /**
-     * Launches [member] into [bounds] and runs [onTransitionStarted] and [onTransitionFinished] on
-     * the main thread as its transition starts and finishes playing. Returns false when it could
-     * not be launched at all. Without [bounds] it is launched the way its icon would launch it,
-     * back into its own task wherever that is, or full screen.
+     * Launches [launch] and runs [onTransitionStarted] and [onTransitionFinished] on the main thread
+     * as its transition starts and finishes playing. Returns false when it could not be launched at
+     * all.
      *
      * The empty custom animation carries only the listeners: a task's opening animation stays the
      * system's own unless the options ask to override it, which these must not: only the recents
@@ -425,11 +505,11 @@ object AppGroupLauncher {
     @RequiresApi(Build.VERSION_CODES.R)
     private fun launchMember(
         context: Context,
-        member: ComponentKey,
-        bounds: Rect?,
+        launch: MemberLaunch,
         onTransitionStarted: Runnable?,
         onTransitionFinished: Runnable?,
     ): Boolean {
+        val member = launch.member
         val options = LawnchairQuickstepCompat.activityOptionsCompat
             .makeCustomAnimation(
                 context,
@@ -439,9 +519,12 @@ object AppGroupLauncher {
                 onTransitionStarted,
                 onTransitionFinished,
             )
-            .apply { if (bounds != null) setLaunchBounds(bounds) }
+            .apply {
+                launch.bounds?.let { setLaunchBounds(it) }
+                launch.displayId?.let { setLaunchDisplayId(it) }
+            }
             .toBundle()
-            .apply { if (bounds != null) putInt(KEY_LAUNCH_WINDOWING_MODE, launchWindowingMode) }
+            .apply { launch.windowingMode?.let { putInt(KEY_LAUNCH_WINDOWING_MODE, it) } }
         return try {
             if (member.user == Process.myUserHandle()) {
                 context.startActivity(AppInfo.makeLaunchIntent(member.componentName), options)
@@ -486,19 +569,6 @@ object AppGroupLauncher {
         return Rect(tile).apply {
             if (left <= display.left) left = display.left - 1
             if (right >= display.right) right = display.right + 1
-        }
-    }
-
-    /** The part of the display that is not covered by the status bar, navigation bar or cutout. */
-    @RequiresApi(Build.VERSION_CODES.R)
-    private fun getUsableArea(context: Context): Rect {
-        val windowManager: WindowManager = context.requireSystemService()
-        val metrics = windowManager.maximumWindowMetrics
-        val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
-            WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(),
-        )
-        return Rect(metrics.bounds).apply {
-            set(left + insets.left, top + insets.top, right - insets.right, bottom - insets.bottom)
         }
     }
 }

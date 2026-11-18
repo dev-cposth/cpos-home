@@ -27,7 +27,7 @@ class AppGroupLaunchActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        AppGroupLauncher.launch(this, AppGroup.getMembers(this, intent))
+        AppGroupLauncher.launch(this, AppGroup.getSpec(this, intent))
         finish()
     }
 }

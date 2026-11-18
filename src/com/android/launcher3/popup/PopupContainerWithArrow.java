@@ -195,7 +195,7 @@ public class PopupContainerWithArrow<T extends Context & ActivityContext>
             return null;
         }
         ItemInfo item = (ItemInfo) icon.getTag();
-        if (!ShortcutUtil.supportsShortcuts(item)) {
+        if (!ShortcutUtil.supportsShortcutMenu(item)) {
             return null;
         }
 
@@ -206,6 +206,11 @@ public class PopupContainerWithArrow<T extends Context & ActivityContext>
                 .map(s -> s.getShortcut(launcher, item, icon))
                 .filter(Objects::nonNull)
                 .collect(Collectors.toList());
+        // Nothing to offer, such as for an app group on a locked home screen, where even editing
+        // it is turned away. An empty popup would be a bare bubble over the icon.
+        if (deepShortcutCount == 0 && systemShortcuts.isEmpty()) {
+            return null;
+        }
         container = (PopupContainerWithArrow) launcher.getLayoutInflater().inflate(
                 R.layout.popup_container, launcher.getDragLayer(), false);
         container.configureForLauncher(launcher, item);
@@ -585,7 +590,7 @@ public class PopupContainerWithArrow<T extends Context & ActivityContext>
     public static void dismissInvalidPopup(BaseDraggingActivity activity) {
         PopupContainerWithArrow popup = getOpen(activity);
         if (popup != null && (!popup.mOriginalIcon.isAttachedToWindow()
-                || !ShortcutUtil.supportsShortcuts((ItemInfo) popup.mOriginalIcon.getTag()))) {
+                || !ShortcutUtil.supportsShortcutMenu((ItemInfo) popup.mOriginalIcon.getTag()))) {
             popup.animateClose();
         }
     }

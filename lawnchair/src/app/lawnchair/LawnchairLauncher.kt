@@ -35,6 +35,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import app.lawnchair.LawnchairApp.Companion.showQuickstepWarningIfNecessary
+import app.lawnchair.appgroup.AppGroup
 import app.lawnchair.appgroup.AppGroupLauncher
 import app.lawnchair.compat.LawnchairQuickstepCompat
 import app.lawnchair.data.AppDatabase
@@ -261,12 +262,28 @@ class LawnchairLauncher : QuickstepLauncher() {
     }
 
     override fun getSupportedShortcuts(): Stream<SystemShortcut.Factory<*>> = Stream.concat(
-        super.getSupportedShortcuts(),
+        Stream.of(LawnchairShortcut.EDIT_APP_GROUP),
         Stream.concat(
-            Stream.of(LawnchairShortcut.UNINSTALL, LawnchairShortcut.CUSTOMIZE, LawnchairShortcut.SHOW_ON_REAR_DISPLAY),
-            if (LawnchairApp.isRecentsEnabled) Stream.of(LawnchairShortcut.PAUSE_APPS) else Stream.empty(),
-        ),
+            super.getSupportedShortcuts(),
+            Stream.concat(
+                Stream.of(LawnchairShortcut.UNINSTALL, LawnchairShortcut.CUSTOMIZE, LawnchairShortcut.SHOW_ON_REAR_DISPLAY),
+                if (LawnchairApp.isRecentsEnabled) Stream.of(LawnchairShortcut.PAUSE_APPS) else Stream.empty(),
+            ),
+        ).map { skipAppGroups(it) },
     )
+
+    /**
+     * [factory], turning away the icons of app groups. A group is a shortcut into this launcher, so
+     * app info, widgets and the like would all be about CPOS Home rather than about the group, and
+     * editing it is the only option its menu has.
+     */
+    @Suppress("UNCHECKED_CAST")
+    private fun skipAppGroups(factory: SystemShortcut.Factory<*>): SystemShortcut.Factory<*> {
+        val typed = factory as SystemShortcut.Factory<ActivityContext>
+        return SystemShortcut.Factory<ActivityContext> { context, itemInfo, originalView ->
+            if (AppGroup.isAppGroup(itemInfo)) null else typed.getShortcut(context, itemInfo, originalView)
+        }
+    }
 
     override fun updateTheme() {
         if (themeProvider.colorScheme != colorScheme) {

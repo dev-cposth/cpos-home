@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lawnchair.theme.color.tokens.ColorTokens
 import app.lawnchair.ui.theme.LawnchairTheme
@@ -72,11 +73,12 @@ class ComposeBottomSheet<T>(context: Context) : AbstractSlideInView<T>(context, 
 
     fun setContent(
         contentPaddings: PaddingValues = PaddingValues(all = 0.dp),
+        maxWidth: Dp = DEFAULT_MAX_WIDTH,
         content: @Composable ComposeBottomSheet<T>.() -> Unit,
     ) {
         container.setContent {
             Providers {
-                ContentWrapper(contentPaddings = contentPaddings) {
+                ContentWrapper(contentPaddings = contentPaddings, maxWidth = maxWidth) {
                     content(this)
                 }
             }
@@ -201,6 +203,7 @@ class ComposeBottomSheet<T>(context: Context) : AbstractSlideInView<T>(context, 
     @Composable
     private fun ContentWrapper(
         contentPaddings: PaddingValues = PaddingValues(all = 0.dp),
+        maxWidth: Dp = DEFAULT_MAX_WIDTH,
         content: @Composable ComposeBottomSheet<T>.() -> Unit,
     ) {
         val imePaddings = WindowInsets.ime
@@ -217,7 +220,7 @@ class ComposeBottomSheet<T>(context: Context) : AbstractSlideInView<T>(context, 
         ) {
             Surface(
                 modifier = Modifier
-                    .widthIn(max = 640.dp)
+                    .widthIn(max = maxWidth)
                     .fillMaxWidth(),
                 shape = backgroundShape,
 
@@ -238,6 +241,7 @@ class ComposeBottomSheet<T>(context: Context) : AbstractSlideInView<T>(context, 
 
     companion object {
         private const val DEFAULT_CLOSE_DURATION = 200L
+        private val DEFAULT_MAX_WIDTH = 640.dp
         private val backgroundShape = RoundedCornerShape(24.dp, 24.dp, 0.dp, 0.dp)
 
         private val HINT_CLOSE_PROGRESS = object : FloatProperty<ComposeBottomSheet<*>>("hintCloseProgress") {
@@ -252,11 +256,12 @@ class ComposeBottomSheet<T>(context: Context) : AbstractSlideInView<T>(context, 
         fun <T> show(
             context: T,
             contentPaddings: PaddingValues = PaddingValues(all = 0.dp),
+            maxWidth: Dp = DEFAULT_MAX_WIDTH,
             content: @Composable ComposeBottomSheet<T>.() -> Unit,
         ) where T : Context, T : ActivityContext {
             closeAllOpenViews(context)
             val view = ComposeBottomSheet<T>(context)
-            view.setContent(contentPaddings, content)
+            view.setContent(contentPaddings, maxWidth, content)
             view.show()
         }
     }

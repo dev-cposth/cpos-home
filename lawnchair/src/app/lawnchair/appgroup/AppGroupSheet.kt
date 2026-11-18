@@ -16,16 +16,23 @@
 
 package app.lawnchair.appgroup
 
+import android.content.Context
+import android.graphics.Point
+import android.graphics.Rect
 import android.os.Build
+import android.view.Display
 import android.view.WindowInsets as PlatformWindowInsets
 import android.view.WindowManager
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
@@ -33,25 +40,36 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.lawnchair.reardisplay.RearDisplay
 import app.lawnchair.ui.ModalBottomSheetContent
 import app.lawnchair.ui.preferences.components.AppItem
 import app.lawnchair.ui.preferences.components.AppItemPlaceholder
@@ -62,17 +80,65 @@ import app.lawnchair.util.requireSystemService
 import app.lawnchair.views.ComposeBottomSheet
 import com.android.launcher3.Launcher
 import com.android.launcher3.R
+import com.android.launcher3.Utilities
+import com.android.launcher3.model.data.WorkspaceItemInfo
+import com.android.launcher3.util.ComponentKey
 
-/** Sheet that creates an app group, opened from the home screen long press menu. */
+/**
+ * Sheet that puts an app group together, opened from the home screen long press menu to make a new
+ * one and from a group's own long press menu to change it.
+ *
+ * The group is laid out on a preview of the screens it will open on, cut the same way the windows
+ * will be: the split is picked first, then each part of the screen is tapped and given an app from
+ * the list next to it.
+ */
 object AppGroupSheet {
 
-    private const val APP_LIST_MAX_HEIGHT_DP = 260
+    /** Wide enough for the preview and the app list side by side on a landscape POS screen. */
+    private val SHEET_MAX_WIDTH = 1040.dp
 
-    fun show(launcher: Launcher) {
-        ComposeBottomSheet.show(launcher) {
-            CreateAppGroupContent(
-                onCreate = { members, name ->
-                    AppGroupCreator.create(launcher, members, name)
+    /** Narrower than this, the preview goes above the app list instead of beside it. */
+    private val TWO_PANE_MIN_WIDTH = 720.dp
+
+    /**
+     * What the sheet needs above and below the panes, the title, description and buttons, less
+     * the navigation bar it reaches down behind. The panes take the rest of the screen's height,
+     * within the bounds below: on a C9D at 240dpi that is the whole of the preview without
+     * scrolling.
+     */
+    private val PANE_RESERVED_HEIGHT = 180.dp
+    private val PANE_MIN_HEIGHT = 320.dp
+    private val PANE_MAX_HEIGHT = 560.dp
+
+    /**
+     * What the sheet needs above and below the panes while the keyboard is up, the title and the
+     * buttons, so that the panes shrink by the rest and the sheet stays on screen as it slides up.
+     */
+    private val KEYBOARD_CHROME_HEIGHT = 160.dp
+    private val KEYBOARD_PANE_MIN_HEIGHT = 120.dp
+
+    private val TWO_PANE_PREVIEW_MAX_HEIGHT = 240.dp
+    private val SINGLE_PANE_PREVIEW_MAX_HEIGHT = 180.dp
+    private val SINGLE_PANE_LIST_MAX_HEIGHT = 260.dp
+
+    private const val PLACEHOLDER_COUNT = 8
+
+    /** Opens the sheet to make a new group. */
+    fun show(launcher: Launcher) = show(launcher, null)
+
+    /** Opens the sheet on the group behind [group], its icon, or to make a new one without it. */
+    fun show(launcher: Launcher, group: WorkspaceItemInfo?) {
+        val initial = group?.intent?.let { AppGroup.getSpec(launcher, it) }
+        ComposeBottomSheet.show(launcher, maxWidth = SHEET_MAX_WIDTH) {
+            AppGroupEditor(
+                initial = initial,
+                initialName = group?.title?.toString().orEmpty(),
+                onSave = { members, name ->
+                    if (group == null) {
+                        AppGroupCreator.create(launcher, members, name)
+                    } else {
+                        AppGroupCreator.update(launcher, group, members, name)
+                    }
                     close(true)
                 },
                 onDismiss = { close(true) },
@@ -94,140 +160,249 @@ object AppGroupSheet {
         return inset.bottom / launcher.resources.displayMetrics.density
     }
 
+    /** The part of the main display the windows are tiled in, in pixels. */
+    private fun frontArea(context: Context): Rect {
+        if (Utilities.ATLEAST_R) return AppGroupLayout.usableArea(context)
+        val configuration = context.resources.configuration
+        return Rect(0, 0, configuration.screenWidthDp, configuration.screenHeightDp)
+    }
+
+    /** The whole of [display], which its one member fills. */
+    @Suppress("DEPRECATION")
+    private fun displayArea(display: Display): Rect {
+        val size = Point().also { display.getRealSize(it) }
+        return Rect(0, 0, size.x, size.y)
+    }
+
     @Composable
-    private fun CreateAppGroupContent(
-        onCreate: (members: List<App>, name: String) -> Unit,
+    private fun AppGroupEditor(
+        initial: AppGroupSpec?,
+        initialName: String,
+        onSave: (members: AppGroupCreator.Members, name: String) -> Unit,
         onDismiss: () -> Unit,
         modifier: Modifier = Modifier,
     ) {
         val context = LocalContext.current
         val apps by appsState()
-        val maxMembers = AppGroup.maxMembers(context)
-        var memberCount by remember { mutableIntStateOf(AppGroup.MIN_MEMBERS) }
-        var name by remember { mutableStateOf("") }
-        val selection = remember { mutableStateListOf<App>() }
-        val listState = rememberLazyListState()
-
-        fun setMemberCount(count: Int) {
-            memberCount = count
-            while (selection.size > count) {
-                selection.removeAt(selection.lastIndex)
-            }
+        val appsByKey = remember(apps) { apps.associateBy { it.key } }
+        val rearDisplay = remember { RearDisplay.find(context) }
+        val frontArea = remember { frontArea(context) }
+        val rearArea = remember { rearDisplay?.let(::displayArea) ?: Rect(0, 0, 16, 9) }
+        val state = remember {
+            // A group that already has a rear member keeps its slot to take it out again, even on a
+            // device whose rear screen is gone.
+            val hasRearSlot = rearDisplay != null || initial?.rear != null
+            val offered = AppGroupLayout.presets(
+                context,
+                canTile = FreeformSupport.isSupportedOnDevice(context),
+                hasRear = hasRearSlot,
+            )
+            // A group made where another split was offered, such as before a rotation, keeps its own.
+            val own = initial?.weights
+            val presets = if (own == null || own in offered) offered else (offered + listOf(own)).sortedBy { it.size }
+            EditorState(initial, initialName, presets.ifEmpty { listOf(listOf(1, 1)) }, hasRearSlot)
         }
-
-        // Kept across recompositions so that toggling a selection does not have to recompose
-        // every row of the list just to hand it a new click listener.
-        val toggle: (App) -> Unit = remember {
-            { app ->
-                if (!selection.remove(app) && selection.size < memberCount) {
-                    selection.add(app)
-                }
-            }
-        }
-
-        // The sheet slides up by the keyboard height while the group is being named, so
-        // everything below the name field steps aside to keep the rest of it on screen.
-        val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
         val forceResizableEnabled = remember { FreeformSupport.isForceResizableEnabled(context) }
-        val selectionComplete = selection.size == memberCount
-        val needsForceResizable = !forceResizableEnabled && selection.any { it.isNonResizeable }
+
+        // An app that has been uninstalled since the group was made leaves its slot empty.
+        LaunchedEffect(appsByKey) {
+            if (appsByKey.isNotEmpty()) state.dropMissing(appsByKey.keys)
+        }
+
+        val frontApps = state.front.map { it?.let(appsByKey::get) }
+        val rearApp = state.rear?.let(appsByKey::get)
+        val complete = frontApps.none { it == null }
+        val rearMissing = state.count == 1 && rearApp == null
+        val hint = when {
+            apps.isEmpty() -> null
+            !complete -> stringResource(R.string.app_group_incomplete)
+            rearMissing -> stringResource(R.string.app_group_rear_required)
+            else -> null
+        }
+        val needsForceResizable = state.count > 1 && !forceResizableEnabled &&
+            frontApps.any { it?.isNonResizeable == true }
+
+        // The sheet slides up by the keyboard height while a name or a search is typed, so the
+        // panes shrink to keep it on screen, and the pictures step aside for the list.
+        val density = LocalDensity.current
+        val imeHeight = with(density) { WindowInsets.ime.getBottom(density).toDp() }
+        val keyboardVisible = imeHeight > 0.dp
+        val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+        val paneHeight = if (keyboardVisible) {
+            (screenHeight - imeHeight - KEYBOARD_CHROME_HEIGHT).coerceAtLeast(KEYBOARD_PANE_MIN_HEIGHT)
+        } else {
+            (screenHeight - PANE_RESERVED_HEIGHT).coerceIn(PANE_MIN_HEIGHT, PANE_MAX_HEIGHT)
+        }
+
+        val assign: (App) -> Unit = remember(state) { { app -> state.assign(app.key) } }
 
         ModalBottomSheetContent(
             // The sheet already makes room for the keyboard; without consuming the inset the safe
             // drawing padding inside would add its height a second time.
             modifier = modifier.consumeWindowInsets(WindowInsets.ime),
-            title = { Text(stringResource(R.string.app_group)) },
-            text = { Text(stringResource(R.string.app_group_description)) },
+            title = {
+                Text(
+                    stringResource(
+                        if (initial == null) R.string.app_group else R.string.app_group_edit_title,
+                    ),
+                )
+            },
+            text = if (keyboardVisible) {
+                null
+            } else {
+                @Composable { Text(stringResource(R.string.app_group_description)) }
+            },
             buttons = {
+                if (hint != null) {
+                    Text(
+                        text = hint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 16.dp)
+                            .align(Alignment.CenterVertically),
+                    )
+                }
                 OutlinedButton(onClick = onDismiss) {
                     Text(stringResource(android.R.string.cancel))
                 }
                 Spacer(Modifier.width(8.dp))
                 Button(
-                    enabled = selectionComplete,
-                    onClick = { onCreate(selection.toList(), name) },
+                    enabled = complete && !rearMissing && apps.isNotEmpty(),
+                    onClick = {
+                        val members = AppGroupCreator.Members(
+                            front = frontApps.filterNotNull(),
+                            weights = state.weights,
+                            rear = rearApp,
+                        )
+                        onSave(members, state.name)
+                    },
                 ) {
-                    Text(stringResource(R.string.app_group_create))
+                    Text(
+                        stringResource(
+                            if (initial == null) R.string.app_group_create else R.string.app_group_save,
+                        ),
+                    )
                 }
             },
         ) {
-            Column {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text(stringResource(R.string.app_group_name)) },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                )
+            val configuration = LocalConfiguration.current
+            val twoPane = configuration.screenWidthDp.dp.coerceAtMost(SHEET_MAX_WIDTH) >= TWO_PANE_MIN_WIDTH
+            val setup: @Composable (previewMaxHeight: Dp) -> Unit = { previewMaxHeight ->
+                NameField(state, Modifier.fillMaxWidth())
                 if (!keyboardVisible) {
-                    // A phone only has room for one size, which leaves nothing to pick between.
-                    val hasSizeChoice = maxMembers > AppGroup.MIN_MEMBERS
-                    if (hasSizeChoice) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp),
-                        ) {
-                            for (count in AppGroup.MIN_MEMBERS..maxMembers) {
-                                FilterChip(
-                                    selected = memberCount == count,
-                                    onClick = { setMemberCount(count) },
-                                    label = { Text(stringResource(R.string.app_group_member_count, count)) },
-                                )
-                            }
-                        }
-                    }
-                    Text(
-                        text = stringResource(
-                            R.string.app_group_selected_count,
-                            selection.size,
-                            memberCount,
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(
-                            start = 16.dp,
-                            top = if (hasSizeChoice) 8.dp else 16.dp,
-                            end = 16.dp,
-                            bottom = 8.dp,
-                        ),
+                    LayoutPicker(state, frontArea)
+                    Screens(
+                        state = state,
+                        appsByKey = appsByKey,
+                        frontArea = frontArea,
+                        rearArea = rearArea,
+                        previewMaxHeight = previewMaxHeight,
                     )
                     if (needsForceResizable) {
                         Text(
                             text = stringResource(R.string.app_group_force_resizable_hint),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(horizontal = 16.dp),
+                            modifier = Modifier.padding(top = 8.dp),
                         )
                     }
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = APP_LIST_MAX_HEIGHT_DP.dp)
-                            .keepScrollGesture(listState),
+                }
+            }
+
+            if (twoPane) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(paneHeight),
+                ) {
+                    val scrollState = rememberScrollState()
+                    Column(
+                        Modifier
+                            .weight(0.58f)
+                            .fillMaxHeight()
+                            .verticalScroll(scrollState)
+                            .keepScrollGesture(scrollState)
+                            .padding(start = 16.dp, end = 8.dp, bottom = 8.dp),
                     ) {
-                        if (apps.isEmpty()) {
-                            items(PLACEHOLDER_COUNT) { AppItemPlaceholder() }
+                        setup(TWO_PANE_PREVIEW_MAX_HEIGHT)
+                    }
+                    AppList(
+                        state = state,
+                        apps = apps,
+                        onClick = assign,
+                        modifier = Modifier
+                            .weight(0.42f)
+                            .fillMaxHeight(),
+                        listModifier = Modifier.weight(1f),
+                    )
+                }
+            } else {
+                Column {
+                    Column(Modifier.padding(horizontal = 16.dp)) {
+                        setup(SINGLE_PANE_PREVIEW_MAX_HEIGHT)
+                    }
+                    AppList(
+                        state = state,
+                        apps = apps,
+                        onClick = assign,
+                        modifier = Modifier.padding(top = 8.dp),
+                        listModifier = Modifier.heightIn(max = SINGLE_PANE_LIST_MAX_HEIGHT),
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun NameField(state: EditorState, modifier: Modifier = Modifier) {
+        OutlinedTextField(
+            value = state.name,
+            onValueChange = { state.name = it },
+            label = { Text(stringResource(R.string.app_group_name)) },
+            singleLine = true,
+            modifier = modifier,
+        )
+    }
+
+    @Composable
+    private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = modifier.padding(top = 12.dp, bottom = 6.dp),
+        )
+    }
+
+    /** Every split on offer, grouped by how many apps share the main screen. */
+    @Composable
+    private fun LayoutPicker(state: EditorState, frontArea: Rect) {
+        SectionLabel(stringResource(R.string.app_group_layout))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+        ) {
+            state.presets.groupBy { it.size }.forEach { (count, presets) ->
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = if (count == 1) {
+                            stringResource(R.string.app_group_layout_full)
                         } else {
-                            items(apps, key = { it.key.toString() }) { app ->
-                                val selected = app in selection
-                                // Once the group is full the remaining apps cannot be added, so
-                                // they are shown as unavailable rather than silently ignoring taps.
-                                val selectable = selected || !selectionComplete
-                                AppItem(
-                                    app = app,
-                                    onClick = toggle,
-                                    enabled = selectable,
-                                    endWidget = {
-                                        Checkbox(
-                                            checked = selected,
-                                            onCheckedChange = null,
-                                            enabled = selectable,
-                                        )
-                                    },
-                                )
-                            }
+                            stringResource(R.string.app_group_member_count, count)
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        presets.forEach { weights ->
+                            LayoutThumbnail(
+                                area = frontArea,
+                                weights = weights,
+                                selected = weights == state.weights,
+                                onClick = { state.selectLayout(weights) },
+                            )
                         }
                     }
                 }
@@ -235,5 +410,260 @@ object AppGroupSheet {
         }
     }
 
-    private const val PLACEHOLDER_COUNT = 8
+    /** The main screen as the group will open on it, and the rear screen beside it if there is one. */
+    @Composable
+    private fun Screens(
+        state: EditorState,
+        appsByKey: Map<ComponentKey, App>,
+        frontArea: Rect,
+        rearArea: Rect,
+        previewMaxHeight: Dp,
+    ) {
+        val chooseApp = stringResource(R.string.app_group_choose_app)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(3f)) {
+                SectionLabel(stringResource(R.string.app_group_front_screen))
+                ScreenPreview(
+                    area = frontArea,
+                    weights = state.weights,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = previewMaxHeight),
+                ) { index ->
+                    MemberCard(
+                        app = state.front[index]?.let(appsByKey::get),
+                        label = if (state.count == 1) {
+                            null
+                        } else {
+                            "${index + 1} · ${state.shareLabel(frontArea, index)}"
+                        },
+                        active = state.active == index,
+                        emptyText = chooseApp,
+                        onClick = { state.select(index) },
+                        onClear = { state.clear(index) },
+                    )
+                }
+            }
+            if (state.hasRearSlot) {
+                Column(Modifier.weight(1f)) {
+                    SectionLabel(stringResource(R.string.app_group_rear_screen))
+                    SingleScreenPreview(
+                        area = rearArea,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = previewMaxHeight),
+                    ) {
+                        MemberCard(
+                            app = state.rear?.let(appsByKey::get),
+                            label = null,
+                            active = state.active == EditorState.REAR_SLOT,
+                            // Only a full screen group must have one; the others may leave it out.
+                            emptyText = if (state.count == 1) {
+                                chooseApp
+                            } else {
+                                stringResource(R.string.app_group_rear_none)
+                            },
+                            onClick = { state.select(EditorState.REAR_SLOT) },
+                            onClear = { state.clear(EditorState.REAR_SLOT) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /** The apps to fill the slots with, each marked with the slot it is in, if any. */
+    @Composable
+    private fun AppList(
+        state: EditorState,
+        apps: List<App>,
+        onClick: (App) -> Unit,
+        modifier: Modifier = Modifier,
+        listModifier: Modifier = Modifier,
+    ) {
+        val query = state.query.trim()
+        val filtered = remember(apps, query) {
+            if (query.isEmpty()) apps else apps.filter { it.label.contains(query, ignoreCase = true) }
+        }
+        val listState = rememberLazyListState()
+        Column(modifier) {
+            OutlinedTextField(
+                value = state.query,
+                onValueChange = { state.query = it },
+                placeholder = { Text(stringResource(R.string.app_group_search)) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+            )
+            LazyColumn(
+                state = listState,
+                modifier = listModifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
+                    .keepScrollGesture(listState),
+            ) {
+                if (apps.isEmpty()) {
+                    items(PLACEHOLDER_COUNT) { AppItemPlaceholder() }
+                } else {
+                    items(filtered, key = { it.key.toString() }) { app ->
+                        val slot = state.slotOf(app.key)
+                        AppItem(
+                            app = app,
+                            onClick = onClick,
+                            endWidget = if (slot != null) {
+                                @Composable { SlotBadge(slot) }
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /** Which slot an app in the list is in: its number on the main screen, or the rear screen. */
+    @Composable
+    private fun SlotBadge(slot: Int) {
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+        ) {
+            Text(
+                text = if (slot == EditorState.REAR_SLOT) {
+                    stringResource(R.string.app_group_rear_screen)
+                } else {
+                    "${slot + 1}"
+                },
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
+            )
+        }
+    }
+
+    /**
+     * The group being put together. The main screen's slots outlive a change of split: apps past
+     * the end of a smaller one are kept, and come back if a larger one is picked again.
+     */
+    @Stable
+    private class EditorState(
+        initial: AppGroupSpec?,
+        initialName: String,
+        val presets: List<List<Int>>,
+        val hasRearSlot: Boolean,
+    ) {
+
+        var weights by mutableStateOf(
+            initial?.weights ?: presets.firstOrNull { it == listOf(1, 1) } ?: presets.first(),
+        )
+            private set
+
+        private val slots = mutableStateListOf<ComponentKey?>().apply {
+            addAll(initial?.front.orEmpty())
+            while (size < MAX_SLOTS) add(null)
+        }
+
+        var rear by mutableStateOf(initial?.rear)
+            private set
+
+        /** The slot the next app picked goes into, an index on the main screen or [REAR_SLOT]. */
+        var active by mutableIntStateOf(0)
+            private set
+
+        var name by mutableStateOf(initialName)
+        var query by mutableStateOf("")
+
+        val count: Int get() = weights.size
+
+        /** The main screen's slots in the current split. */
+        val front: List<ComponentKey?> get() = slots.take(count)
+
+        init {
+            active = nextEmpty() ?: 0
+        }
+
+        /**
+         * The share of a display of [area] the member at [index] gets, such as `1/3`: its own
+         * weight in a row, an even share where the members are stacked; see [AppGroupLayout.tile].
+         */
+        fun shareLabel(area: Rect, index: Int): String {
+            return if (AppGroupLayout.isRow(area)) {
+                fractionLabel(weights[index], weights.sum())
+            } else {
+                fractionLabel(1, count)
+            }
+        }
+
+        fun selectLayout(preset: List<Int>) {
+            weights = preset
+            if (active != REAR_SLOT && active >= preset.size) active = nextEmpty() ?: 0
+        }
+
+        fun select(slot: Int) {
+            active = slot
+        }
+
+        /**
+         * Puts [key] in the active slot and moves on to the next empty one. An app is only ever in
+         * one slot, so it leaves the one it was in, and picking the app already in the active slot
+         * takes it out again.
+         */
+        fun assign(key: ComponentKey) {
+            if (keyAt(active) == key) {
+                clear(active)
+                return
+            }
+            for (index in slots.indices) {
+                if (slots[index] == key) slots[index] = null
+            }
+            if (rear == key) rear = null
+            if (active == REAR_SLOT) rear = key else slots[active] = key
+            nextEmpty()?.let { active = it }
+        }
+
+        fun clear(slot: Int) {
+            if (slot == REAR_SLOT) rear = null else slots[slot] = null
+            active = slot
+        }
+
+        /** The slot [key] is in within the current split, or null. */
+        fun slotOf(key: ComponentKey): Int? {
+            if (rear == key) return REAR_SLOT
+            // Not indexOf, which hands the empty slots to ComponentKey.equals, and that does not
+            // take a null.
+            return front.indexOfFirst { it == key }.takeIf { it >= 0 }
+        }
+
+        /** Empties every slot whose app is not among [installed]. */
+        fun dropMissing(installed: Set<ComponentKey>) {
+            for (index in slots.indices) {
+                if (slots[index]?.let { it !in installed } == true) slots[index] = null
+            }
+            if (rear?.let { it !in installed } == true) rear = null
+            if (keyAt(active) != null) nextEmpty()?.let { active = it }
+        }
+
+        private fun keyAt(slot: Int): ComponentKey? = if (slot == REAR_SLOT) rear else slots[slot]
+
+        /**
+         * The first empty slot on the main screen, then the rear screen's if the group cannot do
+         * without it. A group that tiles the main screen may leave the rear screen out, so filling
+         * the last tile does not lead on to it.
+         */
+        private fun nextEmpty(): Int? {
+            val front = (0 until count).firstOrNull { slots[it] == null }
+            if (front != null) return front
+            return REAR_SLOT.takeIf { hasRearSlot && count == 1 && rear == null }
+        }
+
+        companion object {
+            const val REAR_SLOT = -1
+
+            /** The most members any split puts on the main screen. */
+            private const val MAX_SLOTS = 4
+        }
+    }
 }

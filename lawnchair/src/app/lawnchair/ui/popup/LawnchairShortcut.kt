@@ -18,6 +18,8 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.unit.dp
 import app.lawnchair.LawnchairLauncher
+import app.lawnchair.appgroup.AppGroup
+import app.lawnchair.appgroup.AppGroupSheet
 import app.lawnchair.override.CustomizeAppDialog
 import app.lawnchair.preferences2.PreferenceManager2
 import app.lawnchair.reardisplay.RearDisplay
@@ -31,6 +33,7 @@ import com.android.launcher3.Utilities
 import com.android.launcher3.icons.BitmapInfo
 import com.android.launcher3.model.data.AppInfo as ModelAppInfo
 import com.android.launcher3.model.data.ItemInfo
+import com.android.launcher3.model.data.WorkspaceItemInfo
 import com.android.launcher3.popup.SystemShortcut
 import com.android.launcher3.util.ComponentKey
 import com.android.launcher3.util.PackageManagerHelper
@@ -89,6 +92,35 @@ class LawnchairShortcut {
                 if (RearDisplay.find(activity) == null) return@Factory null
                 ShowOnRearDisplay(activity, itemInfo, originalView)
             }
+
+        /** Reopens the sheet an app group was made in, to change it. Not on a locked home screen. */
+        val EDIT_APP_GROUP =
+            SystemShortcut.Factory { activity: LawnchairLauncher, itemInfo: ItemInfo, originalView: View ->
+                if (itemInfo !is WorkspaceItemInfo || !AppGroup.isAppGroup(itemInfo)) {
+                    return@Factory null
+                }
+                if (PreferenceManager2.getInstance(activity).lockHomeScreen.firstBlocking()) {
+                    return@Factory null
+                }
+                EditAppGroup(activity, itemInfo, originalView)
+            }
+    }
+
+    class EditAppGroup(
+        target: LawnchairLauncher,
+        private val group: WorkspaceItemInfo,
+        originalView: View,
+    ) : SystemShortcut<LawnchairLauncher>(
+        R.drawable.ic_edit,
+        R.string.app_group_edit,
+        target,
+        group,
+        originalView,
+    ) {
+        override fun onClick(view: View) {
+            AbstractFloatingView.closeAllOpenViews(mTarget)
+            AppGroupSheet.show(mTarget, group)
+        }
     }
 
     class ShowOnRearDisplay(

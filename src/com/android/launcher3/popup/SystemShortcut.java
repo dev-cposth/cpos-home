@@ -46,6 +46,7 @@ import java.net.URISyntaxException;
 import java.util.Arrays;
 import java.util.List;
 
+import app.lawnchair.appgroup.AppGroup;
 import app.lawnchair.preferences2.PreferenceManager2;
 
 /**
@@ -115,6 +116,11 @@ public abstract class SystemShortcut<T extends ActivityContext> extends ItemInfo
 
     public static final Factory<ActivityContext> WIDGETS = (context, itemInfo, originalView) -> {
         if (itemInfo.getTargetComponent() == null)
+            return null;
+        // The target of an app group is the launcher itself, whose widgets have nothing to do
+        // with the group. This factory is also asked directly once widgets are bound, past the
+        // filter in LawnchairLauncher#getSupportedShortcuts.
+        if (AppGroup.INSTANCE.isAppGroup(itemInfo))
             return null;
         final List<WidgetItem> widgets = context.getPopupDataProvider().getWidgetsForPackageUser(new PackageUserKey(
                 itemInfo.getTargetComponent().getPackageName(), itemInfo.user));

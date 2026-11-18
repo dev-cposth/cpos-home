@@ -22,6 +22,8 @@ import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.graphics.Shader
 import com.android.launcher3.LauncherAppState
@@ -32,8 +34,10 @@ import com.android.launcher3.icons.ShadowGenerator
 import kotlin.math.max
 
 /**
- * Draws the icon of an app group: one rounded pane per member, laid out the way the windows will
- * be, each pane filled edge to edge with that member's own icon.
+ * Draws the icon of an app group: one rounded pane per member on the main display, laid out and
+ * sized the way the windows will be, each pane filled edge to edge with that member's own icon.
+ * A member on the rear screen sits over the corner as a smaller pane of its own, cut out of the
+ * ones beneath, the way a second screen is shown next to the first.
  *
  * The panes are given the same margin and shadow that the icon factory gives every other icon, so
  * a group sits at the same size as its neighbours on the home screen. Their corners are ours
@@ -47,20 +51,41 @@ object AppGroupIconRenderer {
     /** Corner radius of a pane, as a fraction of the icon. */
     private const val CORNER_RADIUS_SCALE = 1 / 12f
 
-    fun render(context: Context, memberIcons: List<Bitmap>): BitmapInfo {
+    /** Side of the rear screen's pane, as a fraction of the icon. */
+    private const val REAR_PANE_SCALE = 0.46f
+
+    /**
+     * Gap cut around the rear screen's pane, as a multiple of the channel between the others. A
+     * little wider, so that the pane reads as lying on top of them rather than as one more tile.
+     */
+    private const val REAR_GAP_SCALE = 1.6f
+
+    fun render(
+        context: Context,
+        frontIcons: List<Bitmap>,
+        weights: List<Int>,
+        rearIcon: Bitmap?,
+    ): BitmapInfo {
         val size = LauncherAppState.getIDP(context).iconBitmapSize
         val marginFraction = marginFraction(context)
         val margin = size * marginFraction
 
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
+        val area = RectF(margin, margin, size - margin, size - margin)
+        val row = AppGroupLayout.isRow(context)
         drawPanes(
             canvas = canvas,
-            area = RectF(margin, margin, size - margin, size - margin),
-            grid = AppGroupLayout.grid(context, memberIcons.size),
-            memberIcons = memberIcons,
+            area = area,
+            row = row,
+            // Members stacked on a portrait screen always share it evenly; see AppGroupLayout.
+            weights = if (row) weights else weights.map { 1 },
+            memberIcons = frontIcons,
             memberMarginFraction = marginFraction,
         )
+        if (rearIcon != null) {
+            drawRearPane(canvas, area, rearIcon, marginFraction)
+        }
 
         return LauncherIcons.obtain(context).use { icons ->
             icons.shadowGenerator.recreateIcon(Bitmap.createBitmap(bitmap), canvas)
@@ -71,34 +96,67 @@ object AppGroupIconRenderer {
     private fun drawPanes(
         canvas: Canvas,
         area: RectF,
-        grid: Pair<Int, Int>,
+        row: Boolean,
+        weights: List<Int>,
         memberIcons: List<Bitmap>,
         memberMarginFraction: Float,
     ) {
         val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-        val shaderMatrix = Matrix()
         val channel = area.width() * CENTER_CHANNEL_SCALE
         val radius = area.width() * CORNER_RADIUS_SCALE
-        val (columns, rows) = grid
-        val paneWidth = (area.width() - channel * (columns - 1)) / columns
-        val paneHeight = (area.height() - channel * (rows - 1)) / rows
+        val total = weights.sum().toFloat()
+        val length = if (row) area.width() else area.height()
+        val available = length - channel * (memberIcons.size - 1)
+        var start = if (row) area.left else area.top
 
         memberIcons.forEachIndexed { index, icon ->
-            val left = area.left + (index % columns) * (paneWidth + channel)
-            val top = area.top + (index / columns) * (paneHeight + channel)
-            val pane = RectF(left, top, left + paneWidth, top + paneHeight)
-
-            // Drawn through a shader rather than clipped, so that the rounded corners come out
-            // anti aliased instead of stepped.
-            shaderMatrix.setRectToRect(
-                fillSource(icon, pane, memberMarginFraction),
-                pane,
-                Matrix.ScaleToFit.FILL,
-            )
-            paint.shader = BitmapShader(icon, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-                .apply { setLocalMatrix(shaderMatrix) }
-            canvas.drawRoundRect(pane, radius, radius, paint)
+            val extent = available * weights[index] / total
+            val pane = if (row) {
+                RectF(start, area.top, start + extent, area.bottom)
+            } else {
+                RectF(area.left, start, area.right, start + extent)
+            }
+            start += extent + channel
+            drawPane(canvas, paint, pane, radius, icon, memberMarginFraction)
         }
+    }
+
+    /** The rear screen's member over the bottom right corner, with a gap cut through to the panes. */
+    private fun drawRearPane(canvas: Canvas, area: RectF, icon: Bitmap, memberMarginFraction: Float) {
+        val side = area.width() * REAR_PANE_SCALE
+        val radius = area.width() * CORNER_RADIUS_SCALE
+        val gap = area.width() * CENTER_CHANNEL_SCALE * REAR_GAP_SCALE
+        val pane = RectF(area.right - side, area.bottom - side, area.right, area.bottom)
+
+        val clear = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+        }
+        val cutout = RectF(pane).apply { inset(-gap, -gap) }
+        canvas.drawRoundRect(cutout, radius + gap, radius + gap, clear)
+
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+        drawPane(canvas, paint, pane, radius, icon, memberMarginFraction)
+    }
+
+    private fun drawPane(
+        canvas: Canvas,
+        paint: Paint,
+        pane: RectF,
+        radius: Float,
+        icon: Bitmap,
+        memberMarginFraction: Float,
+    ) {
+        // Drawn through a shader rather than clipped, so that the rounded corners come out anti
+        // aliased instead of stepped.
+        val shaderMatrix = Matrix()
+        shaderMatrix.setRectToRect(
+            fillSource(icon, pane, memberMarginFraction),
+            pane,
+            Matrix.ScaleToFit.FILL,
+        )
+        paint.shader = BitmapShader(icon, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            .apply { setLocalMatrix(shaderMatrix) }
+        canvas.drawRoundRect(pane, radius, radius, paint)
     }
 
     /**
