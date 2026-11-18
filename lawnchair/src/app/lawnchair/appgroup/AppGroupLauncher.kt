@@ -340,7 +340,8 @@ object AppGroupLauncher {
         source: View?,
         alreadyUp: Int = -1,
     ) {
-        val tiles = AppGroupLayout.tile(AppGroupLayout.usableArea(context), spec.weights)
+        val locks = spec.front.map { AppGroupLayout.lockOf(context, it) }
+        val tiles = AppGroupLayout.tile(AppGroupLayout.usableArea(context), spec.weights, locks)
         // The activity that starts a group finishes immediately, so the launches that follow it
         // have to run on a context that outlives it.
         val appContext = context.applicationContext

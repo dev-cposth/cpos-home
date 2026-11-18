@@ -24,9 +24,11 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import com.android.launcher3.LauncherAppState
+import com.android.launcher3.Utilities
 import com.android.launcher3.graphics.IconShape
 import com.android.launcher3.icons.BitmapInfo
 import com.android.launcher3.icons.LauncherIcons
@@ -60,10 +62,16 @@ object AppGroupIconRenderer {
      */
     private const val REAR_GAP_SCALE = 1.6f
 
-    fun render(
+    /**
+     * [locks] are the orientations the front members' apps are locked to, which narrow or shorten
+     * their windows (see [AppGroupLayout.tile]); the panes follow, so the icon shows the group the
+     * way it opens rather than the split as it was picked.
+     */
+    internal fun render(
         context: Context,
         frontIcons: List<Bitmap>,
         weights: List<Int>,
+        locks: List<AppGroupLayout.Lock>,
         rearIcon: Bitmap?,
     ): BitmapInfo {
         val size = LauncherAppState.getIDP(context).iconBitmapSize
@@ -73,16 +81,20 @@ object AppGroupIconRenderer {
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val area = RectF(margin, margin, size - margin, size - margin)
-        val row = AppGroupLayout.isRow(context)
-        drawPanes(
-            canvas = canvas,
-            area = area,
-            row = row,
-            // Members stacked on a portrait screen always share it evenly; see AppGroupLayout.
-            weights = if (row) weights else weights.map { 1 },
-            memberIcons = frontIcons,
-            memberMarginFraction = marginFraction,
-        )
+        val screen = screenArea(context)
+        if (AppGroupLayout.isRow(screen)) {
+            drawRow(canvas, area, screen, weights, locks, frontIcons, marginFraction)
+        } else {
+            drawPanes(
+                canvas = canvas,
+                area = area,
+                row = false,
+                // Members stacked on a portrait screen always share it evenly; see AppGroupLayout.
+                weights = weights.map { 1 },
+                memberIcons = frontIcons,
+                memberMarginFraction = marginFraction,
+            )
+        }
         if (rearIcon != null) {
             drawRearPane(canvas, area, rearIcon, marginFraction)
         }
@@ -90,6 +102,45 @@ object AppGroupIconRenderer {
         return LauncherIcons.obtain(context).use { icons ->
             icons.shadowGenerator.recreateIcon(Bitmap.createBitmap(bitmap), canvas)
             icons.createIconBitmap(bitmap)
+        }
+    }
+
+    /** The part of the display the windows are tiled in, from its origin. */
+    private fun screenArea(context: Context): Rect {
+        if (Utilities.ATLEAST_R) {
+            val usable = AppGroupLayout.usableArea(context)
+            return Rect(0, 0, usable.width(), usable.height())
+        }
+        val configuration = context.resources.configuration
+        return Rect(0, 0, configuration.screenWidthDp, configuration.screenHeightDp)
+    }
+
+    /**
+     * The members of a row, each pane where its window lands on [screen], scaled into [area], with
+     * the channel taken out of the sides where two panes meet.
+     */
+    private fun drawRow(
+        canvas: Canvas,
+        area: RectF,
+        screen: Rect,
+        weights: List<Int>,
+        locks: List<AppGroupLayout.Lock>,
+        memberIcons: List<Bitmap>,
+        memberMarginFraction: Float,
+    ) {
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+        val channel = area.width() * CENTER_CHANNEL_SCALE
+        val radius = area.width() * CORNER_RADIUS_SCALE
+        val scaleX = area.width() / screen.width()
+        val scaleY = area.height() / screen.height()
+        AppGroupLayout.tile(screen, weights, locks).forEachIndexed { index, tile ->
+            val pane = RectF(
+                area.left + tile.left * scaleX + if (tile.left > screen.left) channel / 2 else 0f,
+                area.top + tile.top * scaleY,
+                area.left + tile.right * scaleX - if (tile.right < screen.right) channel / 2 else 0f,
+                area.top + tile.bottom * scaleY,
+            )
+            drawPane(canvas, paint, pane, radius, memberIcons[index], memberMarginFraction)
         }
     }
 

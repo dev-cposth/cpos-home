@@ -726,6 +726,9 @@
     <string name="app_group_search">ค้นหาแอป</string>
     <string name="app_group_incomplete">เลือกแอปให้ครบทุกช่อง</string>
     <string name="app_group_rear_required">แบบเต็มจอต้องเลือกแอปจอหลังด้วย</string>
+    <string name="app_group_lock_portrait">แนวตั้ง</string>
+    <string name="app_group_lock_landscape">แนวนอน</string>
+    <string name="app_group_orientation_hint"><xliff:g id="apps" example="Shopee Partner">%1$s</xliff:g> ล็อกแนวจอไว้ จึงเปิดในหน้าต่างตามรูปทรงที่แอปรองรับ ไม่ใช่ตามสัดส่วนที่เลือก พื้นที่ที่แอปใช้ไม่ได้จะแบ่งให้แอปข้าง ๆ</string>
     <string name="app_group_rear_unavailable">ไม่พบจอหลัง จึงเปิดเฉพาะจอหน้า</string>
     <string name="app_group_close_to_apply">แอปของกลุ่มนี้ที่ยังเปิดค้างอยู่จะยังเป็นขนาดเดิม จนกว่าจะปิดแอปจากหน้า Recents</string>
     <string name="app_group_force_resizable_hint">มีแอปที่เลือกไว้ไม่รองรับการปรับขนาดหน้าต่าง ต้องเปิด force resizable activities แอปนั้นถึงจะเต็มหน้าต่างของตัวเอง</string>

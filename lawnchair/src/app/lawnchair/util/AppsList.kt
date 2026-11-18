@@ -17,8 +17,10 @@
 package app.lawnchair.util
 
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.Handler
 import androidx.compose.runtime.Composable
@@ -76,6 +78,9 @@ class App(context: Context, private val info: LauncherActivityInfo) {
     /** True for apps that declare `resizeableActivity="false"` and so need force resizable on. */
     val isNonResizeable: Boolean
 
+    /** The `screenOrientation` the launcher activity declares, such as portrait for a locked app. */
+    val screenOrientation: Int = launcherActivityOrientation(context, info)
+
     init {
         val appInfo = AppInfo(context, info, info.user)
         LauncherAppState.getInstance(context).iconCache.getTitleAndIcon(appInfo, false)
@@ -90,3 +95,17 @@ class App(context: Context, private val info: LauncherActivityInfo) {
 }
 
 val appComparator: Comparator<App> = comparing { it.label.lowercase(Locale.getDefault()) }
+
+/**
+ * The `screenOrientation` [info]'s activity declares in its manifest. The activity info only comes
+ * with a launcher activity from S on; before that it is read from the package manager, which only
+ * answers for the current user, and anything it cannot find counts as unspecified.
+ */
+fun launcherActivityOrientation(context: Context, info: LauncherActivityInfo): Int {
+    if (Utilities.ATLEAST_S) return info.activityInfo.screenOrientation
+    return try {
+        context.packageManager.getActivityInfo(info.componentName, 0).screenOrientation
+    } catch (e: PackageManager.NameNotFoundException) {
+        ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+}

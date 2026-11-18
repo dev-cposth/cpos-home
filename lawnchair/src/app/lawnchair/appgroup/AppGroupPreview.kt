@@ -102,9 +102,10 @@ internal fun aspectRatio(area: Rect): Float {
 internal fun AspectBox(
     ratio: Float,
     modifier: Modifier = Modifier,
+    alignment: Alignment = Alignment.Center,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier, contentAlignment = alignment) {
         val width = if (constraints.hasBoundedHeight) min(maxWidth, maxHeight * ratio) else maxWidth
         Box(Modifier.size(width, width / ratio), content = content)
     }
@@ -120,14 +121,16 @@ internal fun ScreenPreview(
     area: Rect,
     weights: List<Int>,
     modifier: Modifier = Modifier,
+    locks: List<AppGroupLayout.Lock> = List(weights.size) { AppGroupLayout.Lock.NONE },
+    alignment: Alignment = Alignment.Center,
     frame: Dp = 8.dp,
     gap: Dp = TILE_GAP,
     tile: @Composable (index: Int) -> Unit,
 ) {
-    val tiles = remember(area, weights) {
-        AppGroupLayout.tile(Rect(0, 0, area.width(), area.height()), weights)
+    val tiles = remember(area, weights, locks) {
+        AppGroupLayout.tile(Rect(0, 0, area.width(), area.height()), weights, locks)
     }
-    AspectBox(aspectRatio(area), modifier) {
+    AspectBox(aspectRatio(area), modifier, alignment) {
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
@@ -155,9 +158,10 @@ internal fun ScreenPreview(
 internal fun SingleScreenPreview(
     area: Rect,
     modifier: Modifier = Modifier,
+    alignment: Alignment = Alignment.Center,
     content: @Composable () -> Unit,
 ) {
-    AspectBox(aspectRatio(area), modifier) {
+    AspectBox(aspectRatio(area), modifier, alignment) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -270,6 +274,7 @@ internal fun MemberCard(
 internal fun LayoutThumbnail(
     area: Rect,
     weights: List<Int>,
+    locks: List<AppGroupLayout.Lock>,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -292,6 +297,7 @@ internal fun LayoutThumbnail(
         ScreenPreview(
             area = area,
             weights = weights,
+            locks = locks,
             frame = 3.dp,
             gap = 1.5.dp,
             modifier = Modifier.height(36.dp),

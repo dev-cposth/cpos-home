@@ -17,13 +17,18 @@
 package app.lawnchair.appgroup
 
 import android.content.Context
+import android.content.pm.ActivityInfo
+import android.content.pm.LauncherApps
 import android.graphics.Rect
 import android.os.Build
 import android.view.WindowInsets
 import android.view.WindowManager
 import androidx.annotation.RequiresApi
+import app.lawnchair.util.launcherActivityOrientation
 import app.lawnchair.util.requireSystemService
+import com.android.launcher3.util.ComponentKey
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Where the members of a group are placed. The windows on screen, the panes inside the group icon
@@ -37,6 +42,55 @@ import kotlin.math.max
  * column would each come out wider than they are tall.
  */
 internal object AppGroupLayout {
+
+    /** The orientation a member's app is locked to, which its window has to have the shape of. */
+    enum class Lock {
+        NONE,
+        PORTRAIT,
+        LANDSCAPE,
+        ;
+
+        companion object {
+
+            /** The lock an activity's `screenOrientation` puts on its window. */
+            fun of(screenOrientation: Int): Lock = when (screenOrientation) {
+                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT,
+                ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT,
+                ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT,
+                -> PORTRAIT
+
+                ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE,
+                ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE,
+                ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE,
+                -> LANDSCAPE
+
+                else -> NONE
+            }
+        }
+    }
+
+    /**
+     * How much narrower than tall a member locked to portrait is laid out, and the other way round
+     * for landscape. Freeform tiles at the sides of the display are widened by a pixel past each
+     * edge they meet (see AppGroupLauncher.pastDisplayEdges), and two pixels is what keeps a tile
+     * of a locked member from becoming exactly square, or the wrong shape, after that.
+     */
+    private const val LOCK_SLACK = 2
+
+    /**
+     * The lock on [member]'s launcher activity, the one a group starts it from. Measured on a Telpo
+     * M10: Wongnai Merchant and Shopee Partner are locked to portrait, Ocha to landscape
+     * (`sensorLandscape`), and the other POS apps there are not locked.
+     */
+    fun lockOf(context: Context, member: ComponentKey): Lock {
+        val info = context.requireSystemService<LauncherApps>()
+            .getActivityList(member.componentName.packageName, member.user)
+            .firstOrNull { it.componentName == member.componentName }
+            ?: return Lock.NONE
+        return Lock.of(launcherActivityOrientation(context, info))
+    }
 
     /**
      * The narrowest a member may be laid out, the system's own smallest size for a resizable task
@@ -102,20 +156,69 @@ internal object AppGroupLayout {
         }
     }
 
-    /** Cuts [area] into one rectangle per member, each [weights] parts of it. */
-    fun tile(area: Rect, weights: List<Int>): List<Rect> {
-        return if (isRow(area)) row(area, weights) else stack(area, weights.size)
+    /**
+     * Cuts [area] into one rectangle per member, each [weights] parts of it. [locks] are the
+     * orientations the members' apps are locked to, which every member is given a window of; see
+     * [row] and [stack].
+     */
+    fun tile(
+        area: Rect,
+        weights: List<Int>,
+        locks: List<Lock> = List(weights.size) { Lock.NONE },
+    ): List<Rect> {
+        return if (isRow(area)) row(area, weights, locks) else stack(area, weights.size, locks)
     }
 
-    /** Members next to each other, each the full height of [area] and its own share of the width. */
-    private fun row(area: Rect, weights: List<Int>): List<Rect> {
+    /**
+     * Members next to each other, each the full height of [area] and its own share of the width.
+     *
+     * A member whose app is locked to an orientation is given a window of that shape. A window of
+     * the other shape is turned on its side by the system on the way in, which swaps its width and
+     * height and re-centres it on the same spot, so it reaches past the edge of the screen and over
+     * its neighbours. Measured on a Telpo M10 (1280x800, Android 13): Shopee Partner, locked to
+     * portrait, given two thirds of the row, 853 by 716, came up 716 by 855 at [495,28][1211,883].
+     * Square is taken as given; see [stack].
+     *
+     * So a member locked to portrait is never wider than [area] is tall, and the width it cannot
+     * use goes to the members that are not, in proportion to their weights; if every member is,
+     * the row is centred instead. A member locked to landscape that comes out narrower than the row
+     * is tall keeps its width and loses height instead, from the bottom.
+     */
+    private fun row(area: Rect, weights: List<Int>, locks: List<Lock>): List<Rect> {
         val total = weights.sum()
-        val edges = weights.runningFold(0) { sum, weight -> sum + weight }.map { parts ->
-            // The last one lands exactly on the far edge, whatever the rounding.
-            if (parts == total) area.right else area.left + area.width() * parts / total
+        val widths = weights.runningFold(0) { sum, weight -> sum + weight }
+            .map { parts -> area.width() * parts / total }
+            .zipWithNext { start, end -> end - start }
+            .toMutableList()
+        // The last one takes whatever the rounding left, so the row ends exactly on the far edge.
+        widths[widths.lastIndex] += area.width() - widths.sum()
+
+        val portrait = widths.indices.map { locks.getOrElse(it) { Lock.NONE } == Lock.PORTRAIT }
+        val widest = area.height() - LOCK_SLACK
+        var spare = 0
+        for (index in widths.indices) {
+            if (portrait[index] && widths[index] > widest) {
+                spare += widths[index] - widest
+                widths[index] = widest
+            }
         }
-        return weights.indices.map { index ->
-            Rect(edges[index], area.top, edges[index + 1], area.bottom)
+        val free = widths.indices.filter { !portrait[it] }
+        var left = area.left
+        if (free.isEmpty()) {
+            left += spare / 2
+        } else if (spare > 0) {
+            val freeWeight = free.sumOf { weights[it] }
+            var given = 0
+            free.forEachIndexed { position, index ->
+                val share = if (position == free.lastIndex) spare - given else spare * weights[index] / freeWeight
+                widths[index] += share
+                given += share
+            }
+        }
+        return widths.mapIndexed { index, width ->
+            val landscape = locks.getOrElse(index) { Lock.NONE } == Lock.LANDSCAPE
+            val bottom = if (landscape) min(area.bottom, area.top + width - LOCK_SLACK) else area.bottom
+            Rect(left, area.top, left + width, bottom).also { left += width }
         }
     }
 
@@ -133,8 +236,18 @@ internal object AppGroupLayout {
      * still ends at its bottom, so the group covers the same space either way. With that little
      * room an uneven split would only bury the smaller members further, so stacked members always
      * share the height evenly.
+     *
+     * A member locked to landscape is cut from the bottom to a little shorter than it is wide; see
+     * [row].
      */
-    private fun stack(area: Rect, count: Int): List<Rect> {
+    private fun stack(area: Rect, count: Int, locks: List<Lock>): List<Rect> {
+        return stackEvenly(area, count).mapIndexed { index, tile ->
+            if (locks.getOrElse(index) { Lock.NONE } != Lock.LANDSCAPE) return@mapIndexed tile
+            Rect(tile).apply { bottom = min(bottom, top + width() - LOCK_SLACK) }
+        }
+    }
+
+    private fun stackEvenly(area: Rect, count: Int): List<Rect> {
         val height = max(area.height() / count, area.width()).coerceAtMost(area.height())
         if (height * count <= area.height()) {
             return (0 until count).map { index ->

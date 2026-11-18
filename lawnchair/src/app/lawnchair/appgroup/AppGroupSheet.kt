@@ -26,6 +26,7 @@ import android.view.WindowManager
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -36,15 +37,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ScreenLockRotation
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -108,19 +111,20 @@ object AppGroupSheet {
     private val TWO_PANE_MIN_WIDTH = 720.dp
 
     /**
-     * What the sheet needs above and below the panes, the title, description and buttons, less
-     * the navigation bar it reaches down behind. The panes take the rest of the screen's height,
-     * within the bounds below: on a C9D at 240dpi that is the whole of the preview without
-     * scrolling.
+     * What the sheet needs above and below the panes: the title, description and buttons, and a
+     * little room under the status bar. The panes take the rest of the window between its system
+     * bars, within the bounds below, and the preview shrinks to fit in them. Measured from the
+     * window rather than the configuration's screen height, which leaves the status bar in on some
+     * devices and not on others: on a Telpo M10 the sheet sized from it ran up under the status
+     * bar with the bottom of the preview scrolled out of sight.
      */
-    private val PANE_RESERVED_HEIGHT = 180.dp
-    private val PANE_MIN_HEIGHT = 320.dp
+    private val PANE_RESERVED_HEIGHT = 200.dp
+    private val PANE_MIN_HEIGHT = 240.dp
     private val PANE_MAX_HEIGHT = 560.dp
 
     /** Room kept between the field being typed in and the top of the keyboard. */
     private val KEYBOARD_MARGIN = 16.dp
 
-    private val TWO_PANE_PREVIEW_MAX_HEIGHT = 240.dp
     private val SINGLE_PANE_PREVIEW_MAX_HEIGHT = 180.dp
     private val SINGLE_PANE_LIST_MAX_HEIGHT = 260.dp
 
@@ -151,6 +155,7 @@ object AppGroupSheet {
                         },
                         onDismiss = { close(true) },
                         onLift = sheet::liftAboveIme,
+                        windowHeight = windowHeightBetweenBars(launcher).dp,
                         modifier = Modifier.padding(bottom = navigationBarHeight(launcher).dp),
                     )
                 }
@@ -169,6 +174,19 @@ object AppGroupSheet {
         val inset = windowManager.currentWindowMetrics.windowInsets
             .getInsetsIgnoringVisibility(PlatformWindowInsets.Type.navigationBars())
         return inset.bottom / launcher.resources.displayMetrics.density
+    }
+
+    /** The height of [launcher]'s window less its status and navigation bars, in dp. */
+    private fun windowHeightBetweenBars(launcher: Launcher): Float {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return launcher.resources.configuration.screenHeightDp.toFloat()
+        }
+        val metrics = launcher.requireSystemService<WindowManager>().currentWindowMetrics
+        val bars = metrics.windowInsets.getInsetsIgnoringVisibility(
+            PlatformWindowInsets.Type.statusBars() or PlatformWindowInsets.Type.navigationBars(),
+        )
+        val height = metrics.bounds.height() - bars.top - bars.bottom
+        return height / launcher.resources.displayMetrics.density
     }
 
     /** The part of the main display the windows are tiled in, in pixels. */
@@ -192,6 +210,7 @@ object AppGroupSheet {
         onSave: (members: AppGroupCreator.Members, name: String) -> Unit,
         onDismiss: () -> Unit,
         onLift: (pixels: Float) -> Unit,
+        windowHeight: Dp,
         modifier: Modifier = Modifier,
     ) {
         val context = LocalContext.current
@@ -245,8 +264,10 @@ object AppGroupSheet {
         } ?: 0
         SideEffect { onLift(lift.toFloat()) }
 
-        val screenHeight = LocalConfiguration.current.screenHeightDp.dp
-        val paneHeight = (screenHeight - PANE_RESERVED_HEIGHT).coerceIn(PANE_MIN_HEIGHT, PANE_MAX_HEIGHT)
+        val paneHeight = (windowHeight - PANE_RESERVED_HEIGHT).coerceIn(PANE_MIN_HEIGHT, PANE_MAX_HEIGHT)
+        val reshapedBy = remember(frontArea, state.weights, state.front, appsByKey) {
+            reshapedMembers(frontArea, state.weights, locksOf(state.front, appsByKey))
+        }
 
         val assign: (App) -> Unit = remember(state) { { app -> state.assign(app.key) } }
 
@@ -304,15 +325,25 @@ object AppGroupSheet {
         ) {
             val configuration = LocalConfiguration.current
             val twoPane = configuration.screenWidthDp.dp.coerceAtMost(SHEET_MAX_WIDTH) >= TWO_PANE_MIN_WIDTH
-            val setup: @Composable (previewMaxHeight: Dp) -> Unit = { previewMaxHeight ->
+            // [fill] has the previews take what is left of a pane of fixed height, without scrolling;
+            // otherwise they are held to [SINGLE_PANE_PREVIEW_MAX_HEIGHT].
+            val setup: @Composable ColumnScope.(fill: Boolean) -> Unit = { fill ->
                 NameField(state, focusedField, Modifier.fillMaxWidth())
-                LayoutPicker(state, frontArea)
+                LayoutPicker(state, frontArea, appsByKey)
+                // Above the previews, where it is in sight on a short screen as well.
+                if (reshapedBy.isNotEmpty()) {
+                    OrientationNotice(
+                        reshapedBy.mapNotNull { state.front[it]?.let(appsByKey::get)?.label }.joinToString(", "),
+                    )
+                }
                 Screens(
                     state = state,
                     appsByKey = appsByKey,
                     frontArea = frontArea,
                     rearArea = rearArea,
-                    previewMaxHeight = previewMaxHeight,
+                    reshaped = reshapedBy.isNotEmpty(),
+                    fill = fill,
+                    modifier = if (fill) Modifier.weight(1f) else Modifier,
                 )
                 if (needsForceResizable) {
                     Text(
@@ -330,16 +361,13 @@ object AppGroupSheet {
                         .fillMaxWidth()
                         .height(paneHeight),
                 ) {
-                    val scrollState = rememberScrollState()
                     Column(
                         Modifier
                             .weight(0.58f)
                             .fillMaxHeight()
-                            .verticalScroll(scrollState)
-                            .keepScrollGesture(scrollState)
                             .padding(start = 16.dp, end = 8.dp, bottom = 8.dp),
                     ) {
-                        setup(TWO_PANE_PREVIEW_MAX_HEIGHT)
+                        setup(true)
                     }
                     AppList(
                         state = state,
@@ -355,7 +383,7 @@ object AppGroupSheet {
             } else {
                 Column {
                     Column(Modifier.padding(horizontal = 16.dp)) {
-                        setup(SINGLE_PANE_PREVIEW_MAX_HEIGHT)
+                        setup(false)
                     }
                     AppList(
                         state = state,
@@ -423,7 +451,7 @@ object AppGroupSheet {
 
     /** Every split on offer, grouped by how many apps share the main screen. */
     @Composable
-    private fun LayoutPicker(state: EditorState, frontArea: Rect) {
+    private fun LayoutPicker(state: EditorState, frontArea: Rect, appsByKey: Map<ComponentKey, App>) {
         SectionLabel(stringResource(R.string.app_group_layout))
         Row(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -445,6 +473,9 @@ object AppGroupSheet {
                             LayoutThumbnail(
                                 area = frontArea,
                                 weights = weights,
+                                // Drawn with the apps already picked for those slots, so a split
+                                // that one of them reshapes shows the shape it will really have.
+                                locks = locksOf(state.keysFor(weights.size), appsByKey),
                                 selected = weights == state.weights,
                                 onClick = { state.selectLayout(weights) },
                             )
@@ -462,25 +493,40 @@ object AppGroupSheet {
         appsByKey: Map<ComponentKey, App>,
         frontArea: Rect,
         rearArea: Rect,
-        previewMaxHeight: Dp,
+        reshaped: Boolean,
+        fill: Boolean,
+        modifier: Modifier = Modifier,
     ) {
         val chooseApp = stringResource(R.string.app_group_choose_app)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val locks = locksOf(state.front, appsByKey)
+        val portrait = stringResource(R.string.app_group_lock_portrait)
+        val landscape = stringResource(R.string.app_group_lock_landscape)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = modifier) {
             Column(Modifier.weight(3f)) {
                 SectionLabel(stringResource(R.string.app_group_front_screen))
                 ScreenPreview(
                     area = frontArea,
                     weights = state.weights,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = previewMaxHeight),
+                    locks = locks,
+                    alignment = Alignment.TopStart,
+                    modifier = if (fill) {
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    } else {
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = SINGLE_PANE_PREVIEW_MAX_HEIGHT)
+                    },
                 ) { index ->
                     MemberCard(
                         app = state.front[index]?.let(appsByKey::get),
-                        label = if (state.count == 1) {
-                            null
-                        } else {
-                            "${index + 1} · ${state.shareLabel(frontArea, index)}"
+                        label = when {
+                            state.count == 1 -> null
+                            !reshaped -> "${index + 1} · ${state.shareLabel(frontArea, index)}"
+                            locks[index] == AppGroupLayout.Lock.PORTRAIT -> "${index + 1} · $portrait"
+                            locks[index] == AppGroupLayout.Lock.LANDSCAPE -> "${index + 1} · $landscape"
+                            else -> "${index + 1}"
                         },
                         active = state.active == index,
                         emptyText = chooseApp,
@@ -494,9 +540,16 @@ object AppGroupSheet {
                     SectionLabel(stringResource(R.string.app_group_rear_screen))
                     SingleScreenPreview(
                         area = rearArea,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = previewMaxHeight),
+                        alignment = Alignment.TopStart,
+                        modifier = if (fill) {
+                            Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                        } else {
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = SINGLE_PANE_PREVIEW_MAX_HEIGHT)
+                        },
                     ) {
                         MemberCard(
                             app = state.rear?.let(appsByKey::get),
@@ -513,6 +566,61 @@ object AppGroupSheet {
                         )
                     }
                 }
+            }
+        }
+    }
+
+    /**
+     * The members locked to an orientation whose windows are cut differently from the split that
+     * was picked, which leaves the shares of the split wrong for their neighbours too.
+     */
+    private fun reshapedMembers(
+        frontArea: Rect,
+        weights: List<Int>,
+        locks: List<AppGroupLayout.Lock>,
+    ): List<Int> {
+        val area = Rect(0, 0, frontArea.width(), frontArea.height())
+        val picked = AppGroupLayout.tile(area, weights)
+        val real = AppGroupLayout.tile(area, weights, locks)
+        return real.indices.filter { real[it] != picked[it] && locks[it] != AppGroupLayout.Lock.NONE }
+    }
+
+    /** The orientation lock of the app in each of [keys], none for an empty slot. */
+    private fun locksOf(
+        keys: List<ComponentKey?>,
+        appsByKey: Map<ComponentKey, App>,
+    ): List<AppGroupLayout.Lock> = keys.map { key ->
+        key?.let(appsByKey::get)?.let { AppGroupLayout.Lock.of(it.screenOrientation) }
+            ?: AppGroupLayout.Lock.NONE
+    }
+
+    /**
+     * Tells the user that [apps], locked to an orientation, open in a window of that shape rather
+     * than at their share of the split, which the preview, the layouts and the icon all show.
+     */
+    @Composable
+    private fun OrientationNotice(apps: String) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ScreenLockRotation,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = stringResource(R.string.app_group_orientation_hint, apps),
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         }
     }
@@ -626,6 +734,9 @@ object AppGroupSheet {
 
         /** The main screen's slots in the current split. */
         val front: List<ComponentKey?> get() = slots.take(count)
+
+        /** The first [size] slots, the ones a split of [size] members would use. */
+        fun keysFor(size: Int): List<ComponentKey?> = slots.take(size)
 
         init {
             active = nextEmpty() ?: 0

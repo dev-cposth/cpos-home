@@ -959,6 +959,11 @@
     <string name="app_group_search">Search apps</string>
     <string name="app_group_incomplete">Choose an app for every part of the screen</string>
     <string name="app_group_rear_required">Full screen needs an app on the rear screen too</string>
+    <!-- Shown on a slot of the preview whose app is locked to an orientation -->
+    <string name="app_group_lock_portrait">portrait</string>
+    <string name="app_group_lock_landscape">landscape</string>
+    <!-- %1$s: the names of the apps, such as "Shopee Partner" -->
+    <string name="app_group_orientation_hint"><xliff:g id="apps" example="Shopee Partner">%1$s</xliff:g> only runs in portrait or landscape, so it opens in a window of that shape rather than its share of the layout. The space it cannot use goes to the apps next to it.</string>
     <string name="app_group_rear_unavailable">There is no rear screen, so only the main screen was opened</string>
     <!-- Shown after an app group is changed: Android keeps an app that is already open at the size it was left at -->
     <string name="app_group_close_to_apply">Apps of this group that are still open keep their old size until they are closed from Recents</string>

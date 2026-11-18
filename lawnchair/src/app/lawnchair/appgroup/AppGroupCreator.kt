@@ -95,6 +95,7 @@ object AppGroupCreator {
             context,
             members.front.map { it.icon },
             members.weights,
+            members.front.map { AppGroupLayout.Lock.of(it.screenOrientation) },
             members.rear?.icon,
         )
     }
