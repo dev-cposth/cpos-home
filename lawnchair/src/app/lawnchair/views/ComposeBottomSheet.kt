@@ -71,14 +71,20 @@ class ComposeBottomSheet<T>(context: Context) : AbstractSlideInView<T>(context, 
         animateOpen()
     }
 
+    /**
+     * [followIme] slides the whole sheet up by the keyboard's height while it is shown. A tall
+     * sheet, whose fields are near its top, leaves that off and lifts itself by only as much as
+     * its focused field needs, with [liftAboveIme].
+     */
     fun setContent(
         contentPaddings: PaddingValues = PaddingValues(all = 0.dp),
         maxWidth: Dp = DEFAULT_MAX_WIDTH,
+        followIme: Boolean = true,
         content: @Composable ComposeBottomSheet<T>.() -> Unit,
     ) {
         container.setContent {
             Providers {
-                ContentWrapper(contentPaddings = contentPaddings, maxWidth = maxWidth) {
+                ContentWrapper(contentPaddings = contentPaddings, maxWidth = maxWidth, followIme = followIme) {
                     content(this)
                 }
             }
@@ -130,6 +136,11 @@ class ComposeBottomSheet<T>(context: Context) : AbstractSlideInView<T>(context, 
     private fun setImeShift(shift: Float) {
         imeShift = shift
         updateContentShift()
+    }
+
+    /** Lifts a sheet shown without `followIme` by [pixels], to keep a field above the keyboard. */
+    fun liftAboveIme(pixels: Float) {
+        setImeShift(-pixels)
     }
 
     private fun updateContentShift() {
@@ -204,14 +215,17 @@ class ComposeBottomSheet<T>(context: Context) : AbstractSlideInView<T>(context, 
     private fun ContentWrapper(
         contentPaddings: PaddingValues = PaddingValues(all = 0.dp),
         maxWidth: Dp = DEFAULT_MAX_WIDTH,
+        followIme: Boolean = true,
         content: @Composable ComposeBottomSheet<T>.() -> Unit,
     ) {
-        val imePaddings = WindowInsets.ime
-            .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
-            .asPaddingValues()
+        if (followIme) {
+            val imePaddings = WindowInsets.ime
+                .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                .asPaddingValues()
 
-        val translation = imePaddings - contentPaddings
-        setImeShift(with(LocalDensity.current) { -translation.calculateBottomPadding().toPx() })
+            val translation = imePaddings - contentPaddings
+            setImeShift(with(LocalDensity.current) { -translation.calculateBottomPadding().toPx() })
+        }
 
         SystemUi(setStatusBar = false)
         Row(
@@ -257,11 +271,12 @@ class ComposeBottomSheet<T>(context: Context) : AbstractSlideInView<T>(context, 
             context: T,
             contentPaddings: PaddingValues = PaddingValues(all = 0.dp),
             maxWidth: Dp = DEFAULT_MAX_WIDTH,
+            followIme: Boolean = true,
             content: @Composable ComposeBottomSheet<T>.() -> Unit,
         ) where T : Context, T : ActivityContext {
             closeAllOpenViews(context)
             val view = ComposeBottomSheet<T>(context)
-            view.setContent(contentPaddings, maxWidth, content)
+            view.setContent(contentPaddings, maxWidth, followIme, content)
             view.show()
         }
     }

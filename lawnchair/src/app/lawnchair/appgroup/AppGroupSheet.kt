@@ -50,15 +50,21 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -83,6 +89,7 @@ import com.android.launcher3.R
 import com.android.launcher3.Utilities
 import com.android.launcher3.model.data.WorkspaceItemInfo
 import com.android.launcher3.util.ComponentKey
+import kotlin.math.roundToInt
 
 /**
  * Sheet that puts an app group together, opened from the home screen long press menu to make a new
@@ -110,12 +117,8 @@ object AppGroupSheet {
     private val PANE_MIN_HEIGHT = 320.dp
     private val PANE_MAX_HEIGHT = 560.dp
 
-    /**
-     * What the sheet needs above and below the panes while the keyboard is up, the title and the
-     * buttons, so that the panes shrink by the rest and the sheet stays on screen as it slides up.
-     */
-    private val KEYBOARD_CHROME_HEIGHT = 160.dp
-    private val KEYBOARD_PANE_MIN_HEIGHT = 120.dp
+    /** Room kept between the field being typed in and the top of the keyboard. */
+    private val KEYBOARD_MARGIN = 16.dp
 
     private val TWO_PANE_PREVIEW_MAX_HEIGHT = 240.dp
     private val SINGLE_PANE_PREVIEW_MAX_HEIGHT = 180.dp
@@ -129,7 +132,8 @@ object AppGroupSheet {
     /** Opens the sheet on the group behind [group], its icon, or to make a new one without it. */
     fun show(launcher: Launcher, group: WorkspaceItemInfo?) {
         val initial = group?.intent?.let { AppGroup.getSpec(launcher, it) }
-        ComposeBottomSheet.show(launcher, maxWidth = SHEET_MAX_WIDTH) {
+        ComposeBottomSheet.show(launcher, maxWidth = SHEET_MAX_WIDTH, followIme = false) {
+            val sheet = this
             // A CPOS screen rather than a launcher one, so it looks like the CPOS apps. The sheet
             // behind it follows the launcher's theme, so it is painted over in the CPOS surface.
             CposTheme {
@@ -146,6 +150,7 @@ object AppGroupSheet {
                             close(true)
                         },
                         onDismiss = { close(true) },
+                        onLift = sheet::liftAboveIme,
                         modifier = Modifier.padding(bottom = navigationBarHeight(launcher).dp),
                     )
                 }
@@ -186,6 +191,7 @@ object AppGroupSheet {
         initialName: String,
         onSave: (members: AppGroupCreator.Members, name: String) -> Unit,
         onDismiss: () -> Unit,
+        onLift: (pixels: Float) -> Unit,
         modifier: Modifier = Modifier,
     ) {
         val context = LocalContext.current
@@ -228,23 +234,25 @@ object AppGroupSheet {
         val needsForceResizable = state.count > 1 && !forceResizableEnabled &&
             frontApps.any { it?.isNonResizeable == true }
 
-        // The sheet slides up by the keyboard height while a name or a search is typed, so the
-        // panes shrink to keep it on screen, and the pictures step aside for the list.
+        // The keyboard covers the bottom of the sheet rather than pushing all of it up: the fields
+        // are near its top, and a sheet slid up by the whole keyboard on a C9D left a strip with
+        // barely a row of the list in it. It only lifts as far as the field being typed in needs.
         val density = LocalDensity.current
-        val imeHeight = with(density) { WindowInsets.ime.getBottom(density).toDp() }
-        val keyboardVisible = imeHeight > 0.dp
+        val focusedField = remember { FocusedField() }
+        val lift = focusedField.gap?.let { gap ->
+            val needed = WindowInsets.ime.getBottom(density) + with(density) { KEYBOARD_MARGIN.roundToPx() }
+            (needed - gap).coerceAtLeast(0)
+        } ?: 0
+        SideEffect { onLift(lift.toFloat()) }
+
         val screenHeight = LocalConfiguration.current.screenHeightDp.dp
-        val paneHeight = if (keyboardVisible) {
-            (screenHeight - imeHeight - KEYBOARD_CHROME_HEIGHT).coerceAtLeast(KEYBOARD_PANE_MIN_HEIGHT)
-        } else {
-            (screenHeight - PANE_RESERVED_HEIGHT).coerceIn(PANE_MIN_HEIGHT, PANE_MAX_HEIGHT)
-        }
+        val paneHeight = (screenHeight - PANE_RESERVED_HEIGHT).coerceIn(PANE_MIN_HEIGHT, PANE_MAX_HEIGHT)
 
         val assign: (App) -> Unit = remember(state) { { app -> state.assign(app.key) } }
 
         ModalBottomSheetContent(
-            // The sheet already makes room for the keyboard; without consuming the inset the safe
-            // drawing padding inside would add its height a second time.
+            // The keyboard is let to cover the sheet; without consuming the inset the safe drawing
+            // padding inside would grow the sheet by its height instead.
             modifier = modifier.consumeWindowInsets(WindowInsets.ime),
             title = {
                 Text(
@@ -253,15 +261,11 @@ object AppGroupSheet {
                     ),
                 )
             },
-            text = if (keyboardVisible) {
-                null
-            } else {
-                @Composable {
-                    Text(
-                        text = stringResource(R.string.app_group_description),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+            text = {
+                Text(
+                    text = stringResource(R.string.app_group_description),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             },
             buttons = {
                 if (hint != null) {
@@ -301,24 +305,22 @@ object AppGroupSheet {
             val configuration = LocalConfiguration.current
             val twoPane = configuration.screenWidthDp.dp.coerceAtMost(SHEET_MAX_WIDTH) >= TWO_PANE_MIN_WIDTH
             val setup: @Composable (previewMaxHeight: Dp) -> Unit = { previewMaxHeight ->
-                NameField(state, Modifier.fillMaxWidth())
-                if (!keyboardVisible) {
-                    LayoutPicker(state, frontArea)
-                    Screens(
-                        state = state,
-                        appsByKey = appsByKey,
-                        frontArea = frontArea,
-                        rearArea = rearArea,
-                        previewMaxHeight = previewMaxHeight,
+                NameField(state, focusedField, Modifier.fillMaxWidth())
+                LayoutPicker(state, frontArea)
+                Screens(
+                    state = state,
+                    appsByKey = appsByKey,
+                    frontArea = frontArea,
+                    rearArea = rearArea,
+                    previewMaxHeight = previewMaxHeight,
+                )
+                if (needsForceResizable) {
+                    Text(
+                        text = stringResource(R.string.app_group_force_resizable_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 8.dp),
                     )
-                    if (needsForceResizable) {
-                        Text(
-                            text = stringResource(R.string.app_group_force_resizable_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(top = 8.dp),
-                        )
-                    }
                 }
             }
 
@@ -343,6 +345,7 @@ object AppGroupSheet {
                         state = state,
                         apps = apps,
                         onClick = assign,
+                        focusedField = focusedField,
                         modifier = Modifier
                             .weight(0.42f)
                             .fillMaxHeight(),
@@ -358,6 +361,7 @@ object AppGroupSheet {
                         state = state,
                         apps = apps,
                         onClick = assign,
+                        focusedField = focusedField,
                         modifier = Modifier.padding(top = 8.dp),
                         listModifier = Modifier.heightIn(max = SINGLE_PANE_LIST_MAX_HEIGHT),
                     )
@@ -367,15 +371,44 @@ object AppGroupSheet {
     }
 
     @Composable
-    private fun NameField(state: EditorState, modifier: Modifier = Modifier) {
+    private fun NameField(state: EditorState, focusedField: FocusedField, modifier: Modifier = Modifier) {
         Column(modifier) {
             SectionLabel(stringResource(R.string.app_group_name), topPadding = 0.dp)
             CposTextField(
                 value = state.name,
                 onValueChange = { state.name = it },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(focusedField.track("name")),
             )
         }
+    }
+
+    /**
+     * The field being typed in, as [gap], the distance in pixels from its bottom edge down to the
+     * bottom of the sheet, which is the bottom of the screen before the sheet is lifted. Measured
+     * within the sheet, so lifting it does not feed back into the measure.
+     */
+    @Stable
+    private class FocusedField {
+        private var focused by mutableStateOf<String?>(null)
+        private val gaps = mutableStateMapOf<String, Int>()
+
+        val gap: Int? get() = focused?.let(gaps::get)
+
+        /** Follows the field with [key], which goes on the field itself. */
+        fun track(key: String): Modifier = Modifier
+            .onFocusChanged {
+                if (it.isFocused) {
+                    focused = key
+                } else if (focused == key) {
+                    focused = null
+                }
+            }
+            .onGloballyPositioned { coordinates ->
+                val root = coordinates.findRootCoordinates()
+                gaps[key] = (root.size.height - coordinates.boundsInRoot().bottom).roundToInt()
+            }
     }
 
     @Composable
@@ -490,6 +523,7 @@ object AppGroupSheet {
         state: EditorState,
         apps: List<App>,
         onClick: (App) -> Unit,
+        focusedField: FocusedField,
         modifier: Modifier = Modifier,
         listModifier: Modifier = Modifier,
     ) {
@@ -506,7 +540,8 @@ object AppGroupSheet {
                 leadingIcon = Icons.Rounded.Search,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = 16.dp)
+                    .then(focusedField.track("search")),
             )
             LazyColumn(
                 state = listState,
