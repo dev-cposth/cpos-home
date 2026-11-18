@@ -45,11 +45,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -73,6 +69,10 @@ import app.lawnchair.reardisplay.RearDisplay
 import app.lawnchair.ui.ModalBottomSheetContent
 import app.lawnchair.ui.preferences.components.AppItem
 import app.lawnchair.ui.preferences.components.AppItemPlaceholder
+import app.lawnchair.ui.theme.CposButton
+import app.lawnchair.ui.theme.CposOutlinedButton
+import app.lawnchair.ui.theme.CposTextField
+import app.lawnchair.ui.theme.CposTheme
 import app.lawnchair.ui.util.keepScrollGesture
 import app.lawnchair.util.App
 import app.lawnchair.util.appsState
@@ -130,20 +130,26 @@ object AppGroupSheet {
     fun show(launcher: Launcher, group: WorkspaceItemInfo?) {
         val initial = group?.intent?.let { AppGroup.getSpec(launcher, it) }
         ComposeBottomSheet.show(launcher, maxWidth = SHEET_MAX_WIDTH) {
-            AppGroupEditor(
-                initial = initial,
-                initialName = group?.title?.toString().orEmpty(),
-                onSave = { members, name ->
-                    if (group == null) {
-                        AppGroupCreator.create(launcher, members, name)
-                    } else {
-                        AppGroupCreator.update(launcher, group, members, name)
-                    }
-                    close(true)
-                },
-                onDismiss = { close(true) },
-                modifier = Modifier.padding(bottom = navigationBarHeight(launcher).dp),
-            )
+            // A CPOS screen rather than a launcher one, so it looks like the CPOS apps. The sheet
+            // behind it follows the launcher's theme, so it is painted over in the CPOS surface.
+            CposTheme {
+                Surface(color = MaterialTheme.colorScheme.surface) {
+                    AppGroupEditor(
+                        initial = initial,
+                        initialName = group?.title?.toString().orEmpty(),
+                        onSave = { members, name ->
+                            if (group == null) {
+                                AppGroupCreator.create(launcher, members, name)
+                            } else {
+                                AppGroupCreator.update(launcher, group, members, name)
+                            }
+                            close(true)
+                        },
+                        onDismiss = { close(true) },
+                        modifier = Modifier.padding(bottom = navigationBarHeight(launcher).dp),
+                    )
+                }
+            }
         }
     }
 
@@ -250,7 +256,12 @@ object AppGroupSheet {
             text = if (keyboardVisible) {
                 null
             } else {
-                @Composable { Text(stringResource(R.string.app_group_description)) }
+                @Composable {
+                    Text(
+                        text = stringResource(R.string.app_group_description),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             },
             buttons = {
                 if (hint != null) {
@@ -264,11 +275,11 @@ object AppGroupSheet {
                             .align(Alignment.CenterVertically),
                     )
                 }
-                OutlinedButton(onClick = onDismiss) {
+                CposOutlinedButton(onClick = onDismiss) {
                     Text(stringResource(android.R.string.cancel))
                 }
                 Spacer(Modifier.width(8.dp))
-                Button(
+                CposButton(
                     enabled = complete && !rearMissing && apps.isNotEmpty(),
                     onClick = {
                         val members = AppGroupCreator.Members(
@@ -357,22 +368,23 @@ object AppGroupSheet {
 
     @Composable
     private fun NameField(state: EditorState, modifier: Modifier = Modifier) {
-        OutlinedTextField(
-            value = state.name,
-            onValueChange = { state.name = it },
-            label = { Text(stringResource(R.string.app_group_name)) },
-            singleLine = true,
-            modifier = modifier,
-        )
+        Column(modifier) {
+            SectionLabel(stringResource(R.string.app_group_name), topPadding = 0.dp)
+            CposTextField(
+                value = state.name,
+                onValueChange = { state.name = it },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 
     @Composable
-    private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
+    private fun SectionLabel(text: String, modifier: Modifier = Modifier, topPadding: Dp = 16.dp) {
         Text(
             text = text,
             style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = modifier.padding(top = 12.dp, bottom = 6.dp),
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = modifier.padding(top = topPadding, bottom = 8.dp),
         )
     }
 
@@ -487,12 +499,11 @@ object AppGroupSheet {
         }
         val listState = rememberLazyListState()
         Column(modifier) {
-            OutlinedTextField(
+            CposTextField(
                 value = state.query,
                 onValueChange = { state.query = it },
-                placeholder = { Text(stringResource(R.string.app_group_search)) },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                singleLine = true,
+                placeholder = stringResource(R.string.app_group_search),
+                leadingIcon = Icons.Rounded.Search,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
